@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { Building2, Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
+import { LogoMark } from "../components/Logo";
 import toast from "react-hot-toast";
 import { api } from "../api";
 import { useAuth } from "../auth";
@@ -61,9 +62,7 @@ export default function Auth({ mode }: { mode: Mode }) {
     <div className="page grid min-h-[calc(100vh-10rem)] place-items-center py-10">
       <div className="w-full max-w-md">
         <div className="mb-6 text-center">
-          <span className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-brand-700 text-white shadow">
-            <Building2 size={24} />
-          </span>
+          <LogoMark className="mx-auto mb-4 h-16 w-16 rounded-2xl" />
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{isLogin ? t("auth.loginTitle") : t("auth.registerTitle")}</h1>
           <p className="mt-1 text-slate-500 dark:text-slate-400">{isLogin ? t("auth.loginSubtitle") : t("auth.registerSubtitle")}</p>
         </div>
