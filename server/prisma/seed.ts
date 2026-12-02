@@ -1,10 +1,11 @@
-// Demo data: two owner accounts and sample home/commercial listings across Adana.
+// Demo data: demo owner accounts and sample home/commercial listings across Adana.
 // Run with: docker compose exec api npx prisma db seed
 // Safe to run again: it first removes the demo accounts and everything they own.
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import fs from "fs";
 import path from "path";
+import { TURKISH_HOMES } from "./seed-turkish-homes";
 
 const prisma = new PrismaClient();
 
@@ -13,11 +14,15 @@ const DEMO_PASSWORD = "demo1234";
 const OWNERS = [
   { key: "office", name: "Demo Emlak Ofisi", email: "demo.emlak@example.com", phone: "05550000001" },
   { key: "person", name: "Ayşe Yılmaz (Demo)", email: "demo.ayse@example.com", phone: "05550000002" },
+  { key: "agency", name: "Seyhan Gayrimenkul (Demo)", email: "demo.seyhan@example.com", phone: "05550000003" },
+  { key: "owner1", name: "Mehmet Kaya (Demo)", email: "demo.mehmet@example.com", phone: "05550000004" },
+  { key: "owner2", name: "Zeynep Arslan (Demo)", email: "demo.zeynep@example.com", phone: "05550000005" },
+  { key: "owner3", name: "Hasan Demir (Demo)", email: "demo.hasan@example.com", phone: "05550000006" },
 ] as const;
 
 type OwnerKey = (typeof OWNERS)[number]["key"];
 
-interface SeedListing {
+export interface SeedListing {
   owner: OwnerKey;
   type: "HOME" | "OFFICE";
   title: string;
@@ -217,7 +222,7 @@ const uploadsDir = path.join(process.cwd(), "uploads");
 
 /** Copy a seed photo into uploads/ under a fresh name, as an upload would be stored. */
 function storePhoto(name: string): string {
-  const fileName = `seed-${name}-${Date.now()}-${Math.round(Math.random() * 1e6)}.jpg`;
+  const fileName = `seed-${path.basename(name)}-${Date.now()}-${Math.round(Math.random() * 1e6)}.jpg`;
   fs.copyFileSync(path.join(imagesDir, `${name}.jpg`), path.join(uploadsDir, fileName));
   return `/uploads/${fileName}`;
 }
@@ -245,7 +250,9 @@ async function main() {
 
   // Spread creation dates over the last weeks so "latest listings" has an order.
   const now = Date.now();
-  for (const [i, l] of LISTINGS.entries()) {
+  // Residential listings come first so they appear as the newest on the home page.
+  const all = [...TURKISH_HOMES, ...LISTINGS];
+  for (const [i, l] of all.entries()) {
     await prisma.listing.create({
       data: {
         title: l.title,
@@ -262,12 +269,12 @@ async function main() {
         lng: l.lng,
         photos: l.photos.map(storePhoto),
         ownerId: ownerIds[l.owner],
-        createdAt: new Date(now - (i + 1) * 36 * 60 * 60 * 1000),
+        createdAt: new Date(now - (i + 1) * 20 * 60 * 60 * 1000),
       },
     });
   }
 
-  console.log(`Seeded ${OWNERS.length} demo owners and ${LISTINGS.length} listings (password: ${DEMO_PASSWORD}).`);
+  console.log(`Seeded ${OWNERS.length} demo owners and ${all.length} listings (password: ${DEMO_PASSWORD}).`);
 }
 
 main()
