@@ -34,16 +34,20 @@ export interface ListingPage {
   pages: number;
 }
 
-export type AppointmentStatus = "PENDING" | "APPROVED" | "REJECTED";
+export type AppointmentStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "RESCHEDULE_PROPOSED";
 
 export interface Appointment {
   id: number;
   date: string;
+  proposedDate?: string | null;
+  proposedBy?: "OWNER" | "SEEKER" | null;
+  ownerRescheduleCount?: number;
+  seekerRescheduleCount?: number;
   message?: string | null;
   status: AppointmentStatus;
   createdAt?: string;
-  listing: { id: number; title: string; address?: string; city?: string; price?: number };
-  seeker?: { name: string; email: string };
+  listing: { id: number; title: string; address?: string; city?: string; price?: number; ownerId?: number; owner?: { id: number; name: string } };
+  seeker?: { id?: number; name: string; email: string };
 }
 
 export interface Message {

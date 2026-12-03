@@ -7,6 +7,7 @@ import { listingsRouter } from "./listings";
 import { appointmentsRouter } from "./appointments";
 import { messagesRouter } from "./messages";
 import { geoRouter } from "./geo";
+import { errorHandler } from "./middleware/errorHandler";
 import path from "path";
 
 const app = express();
@@ -24,6 +25,7 @@ app.use("/api/listings", listingsRouter);
 app.use("/api/appointments", appointmentsRouter);
 app.use("/api/messages", messagesRouter);
 app.use("/api/geo", geoRouter);
+app.use(errorHandler);
 
 // Socket.io integration for real-time messaging
 io.on("connection", (socket) => {

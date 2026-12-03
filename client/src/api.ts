@@ -1,5 +1,5 @@
 export class ApiError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(message: string, public status: number, public code?: string) {
     super(message);
   }
 }
@@ -32,6 +32,6 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
     localStorage.removeItem("user");
     window.dispatchEvent(new Event("auth:expired"));
   }
-  if (!res.ok) throw new ApiError(data?.error || res.statusText || "Request failed", res.status);
+  if (!res.ok) throw new ApiError(data?.error || res.statusText || "Request failed", res.status, data?.code);
   return data as T;
 }
