@@ -15,9 +15,10 @@ export function SocketProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!user) return;
-    const s = io();
-    // Re-join on every (re)connect so the room survives API restarts.
-    s.on("connect", () => s.emit("join", String(user.id)));
+    const token = localStorage.getItem("token");
+    if (!token) return;
+    // Authenticate the WebSocket handshake with the JWT; the server binds the socket to the user's own room.
+    const s = io({ auth: { token } });
     setSocket(s);
     return () => {
       s.disconnect();

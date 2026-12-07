@@ -2,6 +2,8 @@ import { Router } from "express";
 import fs from "fs";
 import path from "path";
 import { prisma } from "./db";
+import { asyncHandler } from "./middleware/errorHandler";
+import { validateGeoNeighborhoodsQuery } from "./validation";
 
 export const geoRouter = Router();
 
@@ -55,18 +57,13 @@ function generateCirclePolygon(center: { lat: number; lng: number }, radiusMeter
   return points;
 }
 
-geoRouter.get("/neighborhoods", async (req, res) => {
-  const rawNames = req.query.names ?? req.query.name;
-  if (!rawNames) {
-    return res.json([]);
-  }
-
-  const district = typeof req.query.district === "string" ? req.query.district.trim() : undefined;
-  const city = typeof req.query.city === "string" ? req.query.city.trim() : "Adana";
-
-  const namesList = (Array.isArray(rawNames) ? rawNames : String(rawNames).split(","))
-    .map((s) => String(s).trim())
-    .filter(Boolean);
+geoRouter.get(
+  "/neighborhoods",
+  asyncHandler(async (req, res) => {
+    const { namesList, district, city } = validateGeoNeighborhoodsQuery(req.query as Record<string, unknown>);
+    if (namesList.length === 0) {
+      return res.json([]);
+    }
 
   const results: GeoResult[] = [];
 
@@ -212,4 +209,5 @@ geoRouter.get("/neighborhoods", async (req, res) => {
 
   saveCache();
   res.json(results);
-});
+  })
+);
