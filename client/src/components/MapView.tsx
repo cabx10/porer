@@ -119,7 +119,7 @@ export default function MapView({
     return arr.map((n) => n.trim()).filter(Boolean);
   }, [selectedNeighborhoods]);
 
-  // State for dynamically fetched neighborhood polygons from server
+  // Fetch verified, district-aware neighborhood polygons from server (/api/geo/neighborhoods)
   const [fetchedNeighborhoodGeos, setFetchedNeighborhoodGeos] = useState<NeighborhoodGeo[]>([]);
 
   useEffect(() => {
@@ -128,18 +128,10 @@ export default function MapView({
       return;
     }
 
-    // Filter to neighborhoods not already available in pre-bundled client geo
-    const missing = neighborhoodList.filter((name) => !adanaNeighborhoodsGeo[name]);
-    if (missing.length === 0) {
-      setFetchedNeighborhoodGeos([]);
-      return;
-    }
-
-    const primaryDistrict = districtList.length === 1 ? districtList[0] : "";
     const qs = new URLSearchParams({
-      names: missing.join(","),
+      names: neighborhoodList.join(","),
     });
-    if (primaryDistrict) qs.set("district", primaryDistrict);
+    if (districtList.length > 0) qs.set("districts", districtList.join(","));
 
     let isMounted = true;
     api<NeighborhoodGeo[]>(`/geo/neighborhoods?${qs}`)
@@ -148,6 +140,7 @@ export default function MapView({
       })
       .catch((err) => {
         console.error("Failed to load neighborhood boundaries:", err);
+        if (isMounted) setFetchedNeighborhoodGeos([]);
       });
 
     return () => {
@@ -155,35 +148,38 @@ export default function MapView({
     };
   }, [neighborhoodList.join(","), districtList.join(",")]);
 
-  // Merge pre-bundled and dynamically fetched neighborhood geos
+  // Prefer server-verified boundaries; fall back to bundled client geos only if missing
   const neighborhoodGeos = useMemo(() => {
     const list: NeighborhoodGeo[] = [];
-    const seen = new Set<string>();
-
-    neighborhoodList.forEach((name) => {
-      const bundled = adanaNeighborhoodsGeo[name];
-      if (bundled) {
-        list.push(bundled);
-        seen.add(name.toLowerCase());
-      }
-    });
+    const seenByName = new Set<string>();
+    const seenExact = new Set<string>();
 
     fetchedNeighborhoodGeos.forEach((geo) => {
-      if (!seen.has(geo.name.toLowerCase())) {
-        list.push(geo);
-        seen.add(geo.name.toLowerCase());
-      }
+      const exactKey = `${(geo.district ?? "").toLowerCase()}::${geo.name.toLowerCase()}`;
+      if (seenExact.has(exactKey)) return;
+      list.push(geo);
+      seenExact.add(exactKey);
+      seenByName.add(geo.name.toLowerCase());
+    });
+
+    neighborhoodList.forEach((name) => {
+      if (seenByName.has(name.toLowerCase())) return;
+      const bundled = adanaNeighborhoodsGeo[name];
+      if (!bundled) return;
+      if (districtList.length > 0 && bundled.district && !districtList.includes(bundled.district)) return;
+      list.push(bundled);
+      seenByName.add(name.toLowerCase());
     });
 
     return list;
-  }, [neighborhoodList, fetchedNeighborhoodGeos]);
+  }, [neighborhoodList, districtList, fetchedNeighborhoodGeos]);
 
   useEffect(() => {
     if (map && center) map.panTo(center);
   }, [map, center?.lat, center?.lng]);
 
   // Auto-fit camera to highlighted regions or markers
-  const markerKey = markers.map((m) => m.id).join(",");
+  const fitMarkerKey = fitToMarkers ? markers.map((m) => m.id).join(",") : "";
   const districtKey = districtList.join(",");
   const neighborhoodKey = neighborhoodList.join(",");
 
@@ -238,7 +234,7 @@ export default function MapView({
         google.maps.event.removeListener(listener);
       };
     }
-  }, [map, districtKey, neighborhoodKey, neighborhoodGeos, districtPolygons, markerKey, fitToMarkers]);
+  }, [map, districtKey, neighborhoodKey, neighborhoodGeos, districtPolygons, fitMarkerKey, fitToMarkers]);
 
   if (loadError)
     return (
@@ -279,10 +275,10 @@ export default function MapView({
 
         {/* Green Outlines for Selected Neighborhoods */}
         {neighborhoodGeos.map((ng, idx) => (
-          <Fragment key={`ng-group-${ng.name}-${idx}`}>
+          <Fragment key={`ng-group-${ng.district ?? ""}-${ng.name}-${idx}`}>
             {ng.paths.map((path, pIdx) => (
               <Polygon
-                key={`ng-poly-${ng.name}-${idx}-${pIdx}`}
+                key={`ng-poly-${ng.district ?? ""}-${ng.name}-${idx}-${pIdx}`}
                 paths={path}
                 options={{
                   strokeColor: "#10b981",

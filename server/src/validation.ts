@@ -293,11 +293,12 @@ export function validateMessageInput(body: Record<string, unknown>): {
 export function validateGeoNeighborhoodsQuery(query: Record<string, unknown>): {
   namesList: string[];
   district?: string;
+  districtsList: string[];
   city: string;
 } {
   const rawNames = query.names ?? query.name;
   if (!rawNames) {
-    return { namesList: [], city: "Adana" };
+    return { namesList: [], districtsList: [], city: "Adana" };
   }
 
   const city = typeof query.city === "string" && query.city.trim() ? query.city.trim() : "Adana";
@@ -305,10 +306,22 @@ export function validateGeoNeighborhoodsQuery(query: Record<string, unknown>): {
     throw new AppError(400, "City name is too long");
   }
 
-  const district = typeof query.district === "string" && query.district.trim() ? query.district.trim() : undefined;
-  if (district && district.length > MAX_LOCATION_LENGTH) {
-    throw new AppError(400, "District name is too long");
+  const rawDistricts = query.districts ?? query.district;
+  const districtsList = rawDistricts
+    ? (Array.isArray(rawDistricts) ? rawDistricts : String(rawDistricts).split(","))
+        .map((s) => String(s).trim())
+        .filter(Boolean)
+    : [];
+
+  if (districtsList.length > 20) {
+    throw new AppError(400, "Too many districts specified");
   }
+  for (const d of districtsList) {
+    if (d.length > MAX_LOCATION_LENGTH) {
+      throw new AppError(400, "District name is too long");
+    }
+  }
+  const district = districtsList.length === 1 ? districtsList[0] : undefined;
 
   const namesList = (Array.isArray(rawNames) ? rawNames : String(rawNames).split(","))
     .map((s) => String(s).trim())
@@ -324,5 +337,5 @@ export function validateGeoNeighborhoodsQuery(query: Record<string, unknown>): {
     }
   }
 
-  return { namesList, district, city };
+  return { namesList, district, districtsList, city };
 }

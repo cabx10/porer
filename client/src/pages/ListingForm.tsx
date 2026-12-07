@@ -291,6 +291,8 @@ export default function ListingForm() {
                 center={mapCenter}
                 zoom={form.lat !== null ? 15 : 11}
                 markers={form.lat !== null && form.lng !== null ? [{ id: 0, lat: form.lat, lng: form.lng }] : []}
+                selectedDistricts={form.district}
+                selectedNeighborhoods={form.neighborhood}
                 onMapClick={(lat, lng) => {
                   setForm((f) => ({ ...f, lat, lng }));
                   setErrors((e) => ({ ...e, lat: undefined }));

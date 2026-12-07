@@ -5,7 +5,8 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "seed": "prisma db seed"
+    "seed": "prisma db seed",
+    "sync-geo": "tsx scripts/sync-adana-geo.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
