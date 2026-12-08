@@ -101,6 +101,7 @@ messagesRouter.post(
       },
       include: {
         listing: { select: { title: true } },
+        sender: { select: { id: true, name: true } },
       },
     });
 

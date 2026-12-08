@@ -2,10 +2,12 @@
 **/node_modules/
 node_modules/
 
-# ---- Build output ----
+# ---- Build output & tool caches ----
 dist/
 build/
+.vite/
 *.tsbuildinfo
+vite.config.*.timestamp-*
 
 # ---- Environment / secrets (API keys, JWT secret, DB credentials) ----
 .env
@@ -30,6 +32,7 @@ coverage/
 # ---- Editors / IDE ----
 .idea/
 .vscode/
+*.iml
 *.swp
 *.swo
 

@@ -57,6 +57,8 @@ export interface Message {
   senderId: number;
   receiverId: number;
   listingId?: number | null;
+  sender?: { id: number; name: string };
+  listing?: { title: string } | null;
 }
 
 export interface Conversation {

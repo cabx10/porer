@@ -1,7 +1,8 @@
-import { ReactNode, useEffect } from "react";
+import { KeyboardEvent as ReactKeyboardEvent, ReactNode, useEffect } from "react";
 import { X } from "lucide-react";
 import { AppointmentStatus } from "../types";
 import { useT } from "../i18n";
+import { formatTrPhoneInput, TR_PHONE_PREFIX } from "../lib/validate";
 
 export function Spinner({ className = "h-5 w-5" }: { className?: string }) {
   return <span className={`inline-block animate-spin rounded-full border-2 border-current border-r-transparent ${className}`} />;
@@ -26,6 +27,71 @@ export function Field({ label, error, hint, children }: { label?: string; error?
         hint && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{hint}</p>
       )}
     </div>
+  );
+}
+
+export function TrPhoneInput({
+  value,
+  onChange,
+  hasError,
+  autoComplete = "tel",
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  hasError?: boolean;
+  autoComplete?: string;
+}) {
+  const displayValue = value.startsWith(TR_PHONE_PREFIX) ? value : formatTrPhoneInput(value);
+
+  const clampCursor = (el: HTMLInputElement) => {
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    if (start === end && start < TR_PHONE_PREFIX.length) {
+      el.setSelectionRange(TR_PHONE_PREFIX.length, TR_PHONE_PREFIX.length);
+    }
+  };
+
+  const handleKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    const el = e.currentTarget;
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    if (e.key === "Backspace" && start <= TR_PHONE_PREFIX.length && end <= TR_PHONE_PREFIX.length) {
+      e.preventDefault();
+      el.setSelectionRange(TR_PHONE_PREFIX.length, TR_PHONE_PREFIX.length);
+    } else if (e.key === "Delete" && start < TR_PHONE_PREFIX.length && end < TR_PHONE_PREFIX.length) {
+      e.preventDefault();
+      el.setSelectionRange(TR_PHONE_PREFIX.length, TR_PHONE_PREFIX.length);
+    } else if (e.key === "ArrowLeft" && start <= TR_PHONE_PREFIX.length && !e.shiftKey) {
+      e.preventDefault();
+      el.setSelectionRange(TR_PHONE_PREFIX.length, TR_PHONE_PREFIX.length);
+    } else if (e.key === "Home" && !e.shiftKey) {
+      e.preventDefault();
+      el.setSelectionRange(TR_PHONE_PREFIX.length, TR_PHONE_PREFIX.length);
+    }
+  };
+
+  return (
+    <input
+      className={`input font-mono tracking-wide ${hasError ? "input-error" : ""}`}
+      type="tel"
+      inputMode="numeric"
+      autoComplete={autoComplete}
+      placeholder="+90 (5XX) XXX XX XX"
+      value={displayValue}
+      onChange={(e) => onChange(formatTrPhoneInput(e.target.value))}
+      onKeyDown={handleKeyDown}
+      onFocus={(e) => {
+        const el = e.currentTarget;
+        requestAnimationFrame(() => {
+          if (el.value === TR_PHONE_PREFIX) {
+            el.setSelectionRange(TR_PHONE_PREFIX.length, TR_PHONE_PREFIX.length);
+          } else {
+            clampCursor(el);
+          }
+        });
+      }}
+      onClick={(e) => clampCursor(e.currentTarget)}
+    />
   );
 }
 

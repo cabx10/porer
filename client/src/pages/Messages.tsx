@@ -1,18 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Home, MessageCircle } from "lucide-react";
 import { api } from "../api";
-import { useSocket } from "../socket";
+import { convKey, useSocket, useUnreadMessages } from "../socket";
 import { useT, formatRelative } from "../i18n";
-import { Conversation } from "../types";
+import { Conversation, Listing } from "../types";
 import ChatBox from "../components/ChatBox";
 import { EmptyState, PageLoader } from "../components/ui";
+
+interface DirectChatState {
+  otherUserName?: string;
+  listingTitle?: string;
+}
 
 export default function Messages() {
   const t = useT();
   const socket = useSocket();
+  const { unreadByConv, markConvRead } = useUnreadMessages();
+  const location = useLocation();
+  const navState = (location.state as DirectChatState | null) ?? null;
   const [params, setParams] = useSearchParams();
   const [convs, setConvs] = useState<Conversation[] | null>(null);
+  const [fallbackMeta, setFallbackMeta] = useState<{ listingTitle?: string; listingPhoto?: string; otherUserName?: string } | null>(null);
 
   const load = useCallback(() => {
     api<Conversation[]>("/messages/conversations/list")
@@ -30,16 +39,60 @@ export default function Messages() {
   }, [socket, load]);
 
   // The open conversation is kept in the URL (?l=listingId&u=userId).
-  const listingId = params.get("l");
-  const userId = params.get("u");
-  const active = convs?.find((c) => String(c.listingId) === listingId && String(c.otherUser.id) === userId);
+  const rawListingId = params.get("l");
+  const rawUserId = params.get("u");
+  const parsedListingId = rawListingId !== null && /^\d+$/.test(rawListingId) ? Number(rawListingId) : null;
+  const parsedUserId = rawUserId !== null && /^\d+$/.test(rawUserId) && Number(rawUserId) > 0 ? Number(rawUserId) : null;
+
+  const existingActive =
+    parsedListingId !== null && parsedUserId !== null
+      ? convs?.find((c) => c.listingId === parsedListingId && c.otherUser.id === parsedUserId)
+      : undefined;
+
+  useEffect(() => {
+    setFallbackMeta(null);
+    if (existingActive || parsedListingId === null || parsedListingId <= 0 || parsedUserId === null) return;
+    if (navState?.listingTitle && navState?.otherUserName) return;
+    let cancelled = false;
+    api<Listing>(`/listings/${parsedListingId}`)
+      .then((listing) => {
+        if (cancelled) return;
+        setFallbackMeta({
+          listingTitle: listing.title,
+          listingPhoto: listing.photos?.[0],
+          otherUserName: listing.owner?.id === parsedUserId ? listing.owner.name : undefined,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [existingActive, parsedListingId, parsedUserId, navState?.listingTitle, navState?.otherUserName]);
 
   if (convs === null) return <PageLoader />;
+
+  const syntheticActive: Conversation | undefined =
+    !existingActive && parsedListingId !== null && parsedUserId !== null
+      ? {
+          listingId: parsedListingId,
+          listingTitle: navState?.listingTitle ?? fallbackMeta?.listingTitle ?? (parsedListingId ? `#${parsedListingId}` : t("messages.general")),
+          listingPhoto: fallbackMeta?.listingPhoto,
+          otherUser: {
+            id: parsedUserId,
+            name: navState?.otherUserName ?? fallbackMeta?.otherUserName ?? `#${parsedUserId}`,
+          },
+          lastMessage: "",
+          date: new Date().toISOString(),
+        }
+      : undefined;
+
+  const active = existingActive ?? syntheticActive;
+  const sidebarConvs = syntheticActive ? [syntheticActive, ...convs] : convs;
 
   return (
     <div className="page py-6">
       <h1 className="mb-5 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{t("nav.messages")}</h1>
-      {convs.length === 0 ? (
+      {sidebarConvs.length === 0 ? (
         <EmptyState
           icon={<MessageCircle size={22} />}
           title={t("messages.empty")}
@@ -53,12 +106,16 @@ export default function Messages() {
       ) : (
         <div className="card grid h-[calc(100vh-12rem)] min-h-[480px] overflow-hidden md:grid-cols-[320px_minmax(0,1fr)]">
           <aside className={`min-h-0 overflow-y-auto border-r border-slate-200 dark:border-slate-800 ${active ? "hidden md:block" : ""}`}>
-            {convs.map((c) => {
-              const selected = c === active;
+            {sidebarConvs.map((c) => {
+              const selected = active?.listingId === c.listingId && active?.otherUser.id === c.otherUser.id;
+              const unread = unreadByConv[convKey(c.listingId, c.otherUser.id)] ?? 0;
               return (
                 <button
                   key={`${c.listingId}_${c.otherUser.id}`}
-                  onClick={() => setParams({ l: String(c.listingId), u: String(c.otherUser.id) })}
+                  onClick={() => {
+                    markConvRead(c.listingId, c.otherUser.id);
+                    setParams({ l: String(c.listingId), u: String(c.otherUser.id) });
+                  }}
                   className={`flex w-full gap-3 border-b border-slate-100 dark:border-slate-800 p-3.5 text-left transition ${selected ? "bg-brand-50 dark:bg-brand-900/40" : "hover:bg-slate-50 dark:hover:bg-slate-800"}`}
                 >
                   <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
@@ -73,10 +130,17 @@ export default function Messages() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="truncate font-semibold text-slate-900 dark:text-white">{c.otherUser.name}</span>
-                      <span className="shrink-0 text-[11px] text-slate-400">{formatRelative(c.date, t.lang)}</span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {unread > 0 && (
+                          <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                            {unread > 99 ? "99+" : unread}
+                          </span>
+                        )}
+                        {c.lastMessage && <span className="text-[11px] text-slate-400">{formatRelative(c.date, t.lang)}</span>}
+                      </div>
                     </div>
                     <p className="truncate text-xs font-medium text-brand-700 dark:text-brand-300">{c.listingId ? c.listingTitle : t("messages.general")}</p>
-                    <p className="truncate text-sm text-slate-500 dark:text-slate-400">{c.lastMessage}</p>
+                    {c.lastMessage && <p className="truncate text-sm text-slate-500 dark:text-slate-400">{c.lastMessage}</p>}
                   </div>
                 </button>
               );

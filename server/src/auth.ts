@@ -2,6 +2,26 @@ import { Router, Request, Response, NextFunction } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { prisma } from "./db";
+import { AppError, asyncHandler } from "./middleware/errorHandler";
+import { validateEmail, validateName, validatePassword, validateTurkishPhone } from "./validation";
+import { OTP_CONFIG } from "./otpConfig";
+import {
+  assertCooldownElapsed,
+  assertWithinRateLimit,
+  cleanupExpiredPendingRegistrations,
+  findUserByPhone,
+  generateOtpCode,
+  getClientIp,
+  hashOtpCode,
+  maskEmail,
+  maskPhone,
+  OtpChannel,
+  recordRateLimitEvents,
+  toTurkishPhoneE164,
+  verifyOtpHash,
+} from "./otp";
+import { getEmailProvider } from "./providers/email";
+import { getSmsProvider } from "./providers/sms";
 
 const SECRET = process.env.JWT_SECRET || "dev-secret";
 export type AuthUser = { id: number };
@@ -30,43 +50,353 @@ export const requireAuth =
 
 export const authRouter = Router();
 
-authRouter.post("/register", async (req, res) => {
-  const { name, email, password, phone } = req.body;
-  if (!name || !email || !password || !phone)
-    return res.status(400).json({ error: "Name, email, password, and phone number are required" });
-  if (await prisma.user.findUnique({ where: { email } }))
-    return res.status(409).json({ error: "Email already in use" });
-  const user = await prisma.user.create({
-    data: { name, email, phone, password: await bcrypt.hash(password, 10) },
-  });
-  res.json(issue(user));
-});
+// Direct registration is disabled while Email + SMS OTP verification is active.
+authRouter.post(
+  "/register",
+  asyncHandler(async (_req, _res) => {
+    throw new AppError(
+      400,
+      "Registration requires email and SMS verification. Use /api/auth/register/start and /api/auth/register/verify.",
+      "VERIFICATION_REQUIRED"
+    );
+  })
+);
 
-authRouter.post("/login", async (req, res) => {
-  const user = await prisma.user.findUnique({ where: { email: req.body.email } });
-  if (!user || !(await bcrypt.compare(req.body.password ?? "", user.password)))
-    return res.status(401).json({ error: "Wrong email or password" });
-  res.json(issue(user));
-});
+// Step 1: Validate registration fields, check uniqueness, create PendingRegistration, print Email + SMS OTP codes to server terminal.
+authRouter.post(
+  "/register/start",
+  asyncHandler(async (req, res) => {
+    const name = validateName(req.body?.name);
+    const email = validateEmail(req.body?.email);
+    const phone = validateTurkishPhone(req.body?.phone);
+    const password = validatePassword(req.body?.password);
+    const phoneE164 = toTurkishPhoneE164(phone);
 
+    const existingEmail = await prisma.user.findFirst({
+      where: { email: { equals: email, mode: "insensitive" } },
+      select: { id: true },
+    });
+    if (existingEmail) {
+      throw new AppError(409, "Email already in use", "EMAIL_IN_USE");
+    }
 
-authRouter.put("/profile", requireAuth(), async (req, res) => {
-  const { name, phone } = req.body;
-  if (!name || !phone) return res.status(400).json({ error: "Name and phone are required" });
-  
-  const phoneClean = phone.replace(/[\s\(\)\-]/g, '');
-  if (phoneClean.length < 10 || phoneClean.length > 15 || !/^\+?[0-9]+$/.test(phoneClean)) {
-    return res.status(400).json({ error: "Invalid phone number format. Please enter a valid number (e.g. 05551234567)." });
-  }
+    const existingPhone = await findUserByPhone(prisma, phone);
+    if (existingPhone) {
+      throw new AppError(409, "Phone number already in use", "PHONE_IN_USE");
+    }
 
-  const userId = getUser(req).id;
-  const user = await prisma.user.update({
-    where: { id: userId },
-    data: { name, phone }
-  });
-  
-  res.json({ user: { id: user.id, name: user.name, email: user.email, phone: user.phone } });
-});
+    await cleanupExpiredPendingRegistrations();
+
+    const ip = getClientIp(req);
+    const rateKeys = [`ip:${ip}`, `email:${email}`, `phone:${phoneE164}`];
+    await assertWithinRateLimit(rateKeys);
+    await assertCooldownElapsed(email, "EMAIL");
+    await assertCooldownElapsed(phoneE164, "SMS");
+
+    const passwordHash = await bcrypt.hash(password, 10);
+    const now = Date.now();
+    const pendingExpiresAt = new Date(now + OTP_CONFIG.pendingTtlSeconds * 1000);
+    const codeExpiresAt = new Date(now + OTP_CONFIG.codeTtlSeconds * 1000);
+
+    await prisma.pendingRegistration.deleteMany({
+      where: { OR: [{ email }, { phoneE164 }] },
+    });
+
+    const pending = await prisma.pendingRegistration.create({
+      data: {
+        name,
+        email,
+        phone,
+        phoneE164,
+        passwordHash,
+        expiresAt: pendingExpiresAt,
+      },
+    });
+
+    const emailCode = generateOtpCode();
+    const smsCode = generateOtpCode();
+
+    await prisma.verificationCode.createMany({
+      data: [
+        {
+          pendingRegistrationId: pending.id,
+          channel: "EMAIL",
+          target: email,
+          codeHash: hashOtpCode(pending.id, "EMAIL", emailCode),
+          expiresAt: codeExpiresAt,
+        },
+        {
+          pendingRegistrationId: pending.id,
+          channel: "SMS",
+          target: phoneE164,
+          codeHash: hashOtpCode(pending.id, "SMS", smsCode),
+          expiresAt: codeExpiresAt,
+        },
+      ],
+    });
+
+    const ttlMinutes = Math.round(OTP_CONFIG.codeTtlSeconds / 60);
+    await Promise.all([
+      getEmailProvider().sendOtp({ to: email, name, code: emailCode, ttlMinutes }),
+      getSmsProvider().sendOtp({ toE164: phoneE164, toDisplay: phone, code: smsCode, ttlMinutes }),
+    ]);
+
+    await recordRateLimitEvents(rateKeys);
+
+    res.status(200).json({
+      verificationId: pending.id,
+      emailMasked: maskEmail(email),
+      phoneMasked: maskPhone(phone),
+      expiresInSeconds: OTP_CONFIG.codeTtlSeconds,
+      resendCooldownSeconds: OTP_CONFIG.resendCooldownSeconds,
+    });
+  })
+);
+
+// Step 1.5: Resend Email or SMS OTP for an active PendingRegistration (enforces 60s cooldown & rate limit)
+authRouter.post(
+  "/register/resend",
+  asyncHandler(async (req, res) => {
+    const verificationId = typeof req.body?.verificationId === "string" ? req.body.verificationId.trim() : "";
+    const channelRaw = typeof req.body?.channel === "string" ? req.body.channel.trim().toUpperCase() : "";
+    if (!verificationId || (channelRaw !== "EMAIL" && channelRaw !== "SMS")) {
+      throw new AppError(400, "Valid verificationId and channel (EMAIL or SMS) are required");
+    }
+    const channel = channelRaw as OtpChannel;
+
+    const pending = await prisma.pendingRegistration.findUnique({ where: { id: verificationId } });
+    if (!pending || pending.expiresAt.getTime() <= Date.now()) {
+      if (pending) {
+        await prisma.pendingRegistration.delete({ where: { id: pending.id } }).catch(() => {});
+      }
+      throw new AppError(400, "Verification session has expired. Please start registration again.", "VERIFICATION_EXPIRED");
+    }
+
+    const target = channel === "EMAIL" ? pending.email : pending.phoneE164;
+    const ip = getClientIp(req);
+    const rateKeys = [`ip:${ip}`, `${channel.toLowerCase()}:${target}`];
+
+    await assertWithinRateLimit(rateKeys);
+    await assertCooldownElapsed(target, channel);
+
+    const newCode = generateOtpCode();
+    const now = new Date();
+    const codeExpiresAt = new Date(now.getTime() + OTP_CONFIG.codeTtlSeconds * 1000);
+    const ttlMinutes = Math.round(OTP_CONFIG.codeTtlSeconds / 60);
+
+    await prisma.$transaction([
+      prisma.verificationCode.updateMany({
+        where: { pendingRegistrationId: pending.id, channel, consumedAt: null },
+        data: { consumedAt: now },
+      }),
+      prisma.verificationCode.create({
+        data: {
+          pendingRegistrationId: pending.id,
+          channel,
+          target,
+          codeHash: hashOtpCode(pending.id, channel, newCode),
+          expiresAt: codeExpiresAt,
+        },
+      }),
+    ]);
+
+    if (channel === "EMAIL") {
+      await getEmailProvider().sendOtp({
+        to: pending.email,
+        name: pending.name,
+        code: newCode,
+        ttlMinutes,
+      });
+    } else {
+      await getSmsProvider().sendOtp({
+        toE164: pending.phoneE164,
+        toDisplay: pending.phone,
+        code: newCode,
+        ttlMinutes,
+      });
+    }
+
+    await recordRateLimitEvents(rateKeys);
+
+    return res.json({
+      ok: true,
+      channel,
+      expiresInSeconds: OTP_CONFIG.codeTtlSeconds,
+      resendCooldownSeconds: OTP_CONFIG.resendCooldownSeconds,
+    });
+  })
+);
+
+// Step 2: Verify both Email and SMS codes, then atomically create verified User and issue JWT.
+authRouter.post(
+  "/register/verify",
+  asyncHandler(async (req, res) => {
+    const verificationId = typeof req.body?.verificationId === "string" ? req.body.verificationId.trim() : "";
+    const emailCode = typeof req.body?.emailCode === "string" ? req.body.emailCode.trim() : "";
+    const smsCode = typeof req.body?.smsCode === "string" ? req.body.smsCode.trim() : "";
+
+    if (!verificationId) {
+      throw new AppError(400, "Verification session is missing", "VERIFICATION_EXPIRED");
+    }
+    if (!/^\d{6}$/.test(emailCode)) {
+      throw new AppError(400, "Email verification code must be 6 digits", "INVALID_EMAIL_CODE");
+    }
+    if (!/^\d{6}$/.test(smsCode)) {
+      throw new AppError(400, "SMS verification code must be 6 digits", "INVALID_SMS_CODE");
+    }
+
+    const pending = await prisma.pendingRegistration.findUnique({ where: { id: verificationId } });
+    if (!pending || pending.expiresAt.getTime() <= Date.now()) {
+      if (pending) {
+        await prisma.pendingRegistration.delete({ where: { id: pending.id } }).catch(() => {});
+      }
+      throw new AppError(400, "Verification session has expired. Please start registration again.", "VERIFICATION_EXPIRED");
+    }
+
+    const [emailRecord, smsRecord] = await Promise.all([
+      prisma.verificationCode.findFirst({
+        where: { pendingRegistrationId: pending.id, channel: "EMAIL", consumedAt: null },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.verificationCode.findFirst({
+        where: { pendingRegistrationId: pending.id, channel: "SMS", consumedAt: null },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
+
+    const nowMs = Date.now();
+    if (!emailRecord || emailRecord.expiresAt.getTime() <= nowMs) {
+      throw new AppError(400, "Email verification code has expired. Please request a new code.", "EMAIL_CODE_EXPIRED");
+    }
+    if (emailRecord.attempts >= OTP_CONFIG.maxAttempts) {
+      throw new AppError(429, "Too many failed email code attempts. Please request a new code.", "EMAIL_CODE_LOCKED");
+    }
+    if (!smsRecord || smsRecord.expiresAt.getTime() <= nowMs) {
+      throw new AppError(400, "SMS verification code has expired. Please request a new code.", "SMS_CODE_EXPIRED");
+    }
+    if (smsRecord.attempts >= OTP_CONFIG.maxAttempts) {
+      throw new AppError(429, "Too many failed SMS code attempts. Please request a new code.", "SMS_CODE_LOCKED");
+    }
+
+    const emailMatches = verifyOtpHash(pending.id, "EMAIL", emailCode, emailRecord.codeHash);
+    const smsMatches = verifyOtpHash(pending.id, "SMS", smsCode, smsRecord.codeHash);
+
+    if (!emailMatches || !smsMatches) {
+      const updates = [];
+      if (!emailMatches) {
+        updates.push(
+          prisma.verificationCode.update({
+            where: { id: emailRecord.id },
+            data: { attempts: { increment: 1 } },
+          })
+        );
+      }
+      if (!smsMatches) {
+        updates.push(
+          prisma.verificationCode.update({
+            where: { id: smsRecord.id },
+            data: { attempts: { increment: 1 } },
+          })
+        );
+      }
+      await Promise.all(updates);
+
+      const emailRemaining = Math.max(0, OTP_CONFIG.maxAttempts - (emailRecord.attempts + (emailMatches ? 0 : 1)));
+      const smsRemaining = Math.max(0, OTP_CONFIG.maxAttempts - (smsRecord.attempts + (smsMatches ? 0 : 1)));
+
+      if (!emailMatches && !smsMatches) {
+        throw new AppError(400, "Both email and SMS verification codes are incorrect", "INVALID_BOTH_CODES", {
+          emailRemainingAttempts: emailRemaining,
+          smsRemainingAttempts: smsRemaining,
+        });
+      }
+      if (!emailMatches) {
+        throw new AppError(400, "Email verification code is incorrect", "INVALID_EMAIL_CODE", {
+          remainingAttempts: emailRemaining,
+        });
+      }
+      throw new AppError(400, "SMS verification code is incorrect", "INVALID_SMS_CODE", {
+        remainingAttempts: smsRemaining,
+      });
+    }
+
+    const verifiedAt = new Date();
+    const user = await prisma.$transaction(async (tx) => {
+      const dupEmail = await tx.user.findFirst({
+        where: { email: { equals: pending.email, mode: "insensitive" } },
+        select: { id: true },
+      });
+      if (dupEmail) throw new AppError(409, "Email already in use", "EMAIL_IN_USE");
+
+      const dupPhone = await findUserByPhone(tx, pending.phone);
+      if (dupPhone) throw new AppError(409, "Phone number already in use", "PHONE_IN_USE");
+
+      await tx.verificationCode.updateMany({
+        where: { id: { in: [emailRecord.id, smsRecord.id] } },
+        data: { consumedAt: verifiedAt },
+      });
+
+      const created = await tx.user.create({
+        data: {
+          name: pending.name,
+          email: pending.email,
+          phone: pending.phone,
+          phoneNormalized: pending.phoneE164,
+          password: pending.passwordHash,
+          emailVerifiedAt: verifiedAt,
+          phoneVerifiedAt: verifiedAt,
+        },
+      });
+
+      await tx.pendingRegistration.delete({ where: { id: pending.id } });
+      return created;
+    });
+
+    res.status(201).json(issue(user));
+  })
+);
+
+authRouter.post(
+  "/login",
+  asyncHandler(async (req, res) => {
+    const rawEmail = typeof req.body?.email === "string" ? req.body.email.trim() : "";
+    const rawPassword = typeof req.body?.password === "string" ? req.body.password : "";
+    if (!rawEmail || !rawPassword) {
+      throw new AppError(401, "Wrong email or password", "INVALID_CREDENTIALS");
+    }
+
+    const user = await prisma.user.findFirst({
+      where: { email: { equals: rawEmail, mode: "insensitive" } },
+    });
+    if (!user || !(await bcrypt.compare(rawPassword, user.password))) {
+      throw new AppError(401, "Wrong email or password", "INVALID_CREDENTIALS");
+    }
+    res.json(issue(user));
+  })
+);
+
+authRouter.put(
+  "/profile",
+  requireAuth(),
+  asyncHandler(async (req, res) => {
+    const name = validateName(req.body?.name);
+    const phone = validateTurkishPhone(req.body?.phone);
+    const phoneNormalized = toTurkishPhoneE164(phone);
+    const userId = getUser(req).id;
+
+    const existingPhone = await findUserByPhone(prisma, phone, userId);
+    if (existingPhone) {
+      throw new AppError(409, "Phone number already in use", "PHONE_IN_USE");
+    }
+
+    const user = await prisma.user.update({
+      where: { id: userId },
+      data: { name, phone, phoneNormalized },
+    });
+
+    res.json({ user: { id: user.id, name: user.name, email: user.email, phone: user.phone } });
+  })
+);
 
 const issue = (u: { id: number; name: string; email: string; phone?: string | null }) => ({
   token: jwt.sign({ id: u.id }, SECRET, { expiresIn: "7d" }),

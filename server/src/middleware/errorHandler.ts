@@ -7,11 +7,13 @@ export const MAX_PG_INT = 2147483647;
 export class AppError extends Error {
   status: number;
   code?: string;
+  details?: Record<string, unknown>;
 
-  constructor(status: number, message: string, code?: string) {
+  constructor(status: number, message: string, code?: string, details?: Record<string, unknown>) {
     super(message);
     this.status = status;
     this.code = code;
+    this.details = details;
     Object.setPrototypeOf(this, AppError.prototype);
   }
 }
@@ -57,7 +59,11 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
   if (res.headersSent) return;
 
   if (err instanceof AppError) {
-    return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+    return res.status(err.status).json({
+      error: err.message,
+      ...(err.code ? { code: err.code } : {}),
+      ...(err.details ? err.details : {}),
+    });
   }
 
   if (err instanceof SyntaxError && (err as { status?: number }).status === 400 && "body" in err) {

@@ -1,23 +1,43 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
-import { SendHorizontal } from "lucide-react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { CalendarClock, Check, Clock, SendHorizontal, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { useSocket } from "../socket";
-import { useT, formatTime } from "../i18n";
-import { Message } from "../types";
-import { Spinner } from "./ui";
+import { useT, formatDateTime, formatTime } from "../i18n";
+import { Appointment, Message } from "../types";
+import {
+  AppointmentErr,
+  getAppointmentError,
+  localMinDateTime,
+  MAX_RESCHEDULES_PER_PARTY,
+  resolveAppointmentError,
+  toAppointmentErr,
+} from "../lib/appointments";
+import { Field, Modal, Spinner, StatusBadge } from "./ui";
+
+interface AppointmentContext {
+  role: "OWNER" | "SEEKER" | null;
+  appointment: Appointment | null;
+  slotDurationMinutes: number;
+  booked: string[];
+}
+
+const APPOINTMENT_PREFIXES = ["📅 ", "🔄 ", "✅ ", "❌ ", "🚫 "];
+const isAppointmentMessage = (content: string) => APPOINTMENT_PREFIXES.some((p) => content.startsWith(p));
 
 /** Conversation with one user about one listing (listingId 0 = general). */
 export default function ChatBox({
   listingId,
   otherUserId,
   onSent,
+  onAppointmentChange,
   className = "",
 }: {
   listingId: number;
   otherUserId: number;
   onSent?: () => void;
+  onAppointmentChange?: () => void;
   className?: string;
 }) {
   const t = useT();
@@ -28,6 +48,24 @@ export default function ChatBox({
   const [sending, setSending] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
+  const [apptContext, setApptContext] = useState<AppointmentContext | null>(null);
+  const [apptModalOpen, setApptModalOpen] = useState(false);
+  const [apptDate, setApptDate] = useState("");
+  const [apptNote, setApptNote] = useState("");
+  const [apptErr, setApptErr] = useState<AppointmentErr | null>(null);
+  const [apptSubmitting, setApptSubmitting] = useState(false);
+  const [apptActionBusy, setApptActionBusy] = useState(false);
+
+  const loadContext = useCallback(() => {
+    if (!listingId || !otherUserId) {
+      setApptContext(null);
+      return;
+    }
+    api<AppointmentContext>(`/appointments/context/${listingId}/${otherUserId}`)
+      .then(setApptContext)
+      .catch(() => setApptContext(null));
+  }, [listingId, otherUserId]);
+
   useEffect(() => {
     setMessages(null);
     api<Message[]>(`/messages/${listingId}/${otherUserId}`)
@@ -36,21 +74,43 @@ export default function ChatBox({
   }, [listingId, otherUserId]);
 
   useEffect(() => {
+    loadContext();
+  }, [loadContext]);
+
+  useEffect(() => {
     if (!socket) return;
     const onMessage = (m: Message) => {
       if ((m.listingId ?? 0) === listingId && m.senderId === otherUserId) {
-        setMessages((prev) => (prev ? [...prev, m] : [m]));
+        setMessages((prev) => {
+          if (!prev) return [m];
+          if (prev.some((existing) => existing.id === m.id)) return prev;
+          return [...prev, m];
+        });
+        if (isAppointmentMessage(m.content)) {
+          loadContext();
+          onAppointmentChange?.();
+        }
       }
     };
     socket.on("new_message", onMessage);
     return () => {
       socket.off("new_message", onMessage);
     };
-  }, [socket, listingId, otherUserId]);
+  }, [socket, listingId, otherUserId, loadContext, onAppointmentChange]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [messages]);
+
+  const appendChatMessage = (m?: Message) => {
+    if (!m) return;
+    setMessages((prev) => {
+      if (!prev) return [m];
+      if (prev.some((existing) => existing.id === m.id)) return prev;
+      return [...prev, m];
+    });
+    onSent?.();
+  };
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
@@ -62,15 +122,121 @@ export default function ChatBox({
         method: "POST",
         body: { receiverId: otherUserId, content, listingId: listingId || null },
       });
-      setMessages((prev) => [...(prev ?? []), m]);
+      appendChatMessage(m);
       setText("");
-      onSent?.();
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
       setSending(false);
     }
   };
+
+  const openApptModal = () => {
+    setApptDate("");
+    setApptNote("");
+    setApptErr(null);
+    setApptModalOpen(true);
+    loadContext();
+  };
+
+  const submitCreateAppointment = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!apptDate || !apptContext?.role || apptSubmitting) return;
+    setApptErr(null);
+    setApptSubmitting(true);
+    try {
+      const res = await api<Appointment & { chatMessage?: Message }>("/appointments", {
+        method: "POST",
+        body: {
+          listingId,
+          date: new Date(apptDate).toISOString(),
+          message: apptNote.trim() || undefined,
+          ...(apptContext.role === "OWNER" ? { seekerId: otherUserId } : {}),
+        },
+      });
+      appendChatMessage(res.chatMessage);
+      toast.success(apptContext.role === "OWNER" ? t("chat.ownerProposalSent") : t("viewing.sent"));
+      setApptModalOpen(false);
+      loadContext();
+      onAppointmentChange?.();
+    } catch (err) {
+      setApptErr(toAppointmentErr(err));
+    } finally {
+      setApptSubmitting(false);
+    }
+  };
+
+  const submitReschedule = async (e: FormEvent) => {
+    e.preventDefault();
+    const active = apptContext?.appointment;
+    if (!active || !apptDate || apptSubmitting) return;
+    setApptErr(null);
+    setApptSubmitting(true);
+    try {
+      const res = await api<{ ok: boolean; appointment: Appointment; chatMessage?: Message }>(`/appointments/${active.id}/reschedule`, {
+        method: "PATCH",
+        body: {
+          date: new Date(apptDate).toISOString(),
+          message: apptNote.trim() || undefined,
+        },
+      });
+      appendChatMessage(res.chatMessage);
+      toast.success(t("dash.rescheduleSent"));
+      setApptModalOpen(false);
+      loadContext();
+      onAppointmentChange?.();
+    } catch (err) {
+      setApptErr(toAppointmentErr(err));
+    } finally {
+      setApptSubmitting(false);
+    }
+  };
+
+  const runApptAction = async (fn: () => Promise<{ chatMessage?: Message }>, successMsg: string) => {
+    setApptActionBusy(true);
+    try {
+      const res = await fn();
+      appendChatMessage(res.chatMessage);
+      toast.success(successMsg);
+      setApptModalOpen(false);
+      loadContext();
+      onAppointmentChange?.();
+    } catch (err) {
+      toast.error(getAppointmentError(err, t));
+    } finally {
+      setApptActionBusy(false);
+    }
+  };
+
+  const activeAppt = apptContext?.appointment ?? null;
+  const role = apptContext?.role ?? null;
+  const needsMyAction = Boolean(
+    activeAppt &&
+      role &&
+      ((activeAppt.status === "PENDING" && role === "OWNER") ||
+        (activeAppt.status === "RESCHEDULE_PROPOSED" && activeAppt.proposedBy !== role))
+  );
+
+  const isFutureActive = activeAppt ? new Date(activeAppt.date).getTime() > Date.now() : false;
+  const usedReschedules = activeAppt && role
+    ? role === "OWNER"
+      ? activeAppt.ownerRescheduleCount ?? 0
+      : activeAppt.seekerRescheduleCount ?? 0
+    : 0;
+  const remainingReschedules = Math.max(0, MAX_RESCHEDULES_PER_PARTY - usedReschedules);
+  const waitingOtherResponse = Boolean(activeAppt && role && activeAppt.status === "RESCHEDULE_PROPOSED" && activeAppt.proposedBy === role);
+  const canRescheduleNow = Boolean(
+    activeAppt &&
+      !waitingOtherResponse &&
+      remainingReschedules > 0 &&
+      (activeAppt.status === "PENDING" || activeAppt.status === "RESCHEDULE_PROPOSED" || (activeAppt.status === "APPROVED" && isFutureActive))
+  );
+
+  const modalTitle = activeAppt
+    ? t("chat.appointmentManageTitle")
+    : role === "OWNER"
+      ? t("chat.appointmentProposeTitle")
+      : t("chat.appointmentCreateTitle");
 
   return (
     <div className={`flex min-h-0 flex-col ${className}`}>
@@ -84,14 +250,31 @@ export default function ChatBox({
         ) : (
           messages.map((m) => {
             const mine = m.senderId === user?.id;
+            const apptMsg = isAppointmentMessage(m.content);
+            const [firstLine, ...restLines] = m.content.split("\n");
             return (
               <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
                 <div
                   className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
-                    mine ? "rounded-br-md bg-brand-700 text-white" : "rounded-bl-md bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 ring-1 ring-slate-200 dark:ring-slate-700"
+                    mine
+                      ? "rounded-br-md bg-brand-700 text-white"
+                      : apptMsg
+                        ? "rounded-bl-md bg-brand-50/70 dark:bg-brand-950/60 text-slate-800 dark:text-slate-100 ring-1 ring-brand-200 dark:ring-brand-800"
+                        : "rounded-bl-md bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 ring-1 ring-slate-200 dark:ring-slate-700"
                   }`}
                 >
-                  <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                  {apptMsg ? (
+                    <div className="space-y-1">
+                      <p className="font-semibold break-words">{firstLine}</p>
+                      {restLines.length > 0 && (
+                        <p className={`whitespace-pre-wrap break-words text-xs ${mine ? "text-brand-100" : "text-slate-600 dark:text-slate-300"}`}>
+                          {restLines.join("\n")}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                  )}
                   <p className={`mt-1 text-right text-[10px] ${mine ? "text-brand-100" : "text-slate-400"}`}>{formatTime(m.createdAt, t.lang)}</p>
                 </div>
               </div>
@@ -100,12 +283,259 @@ export default function ChatBox({
         )}
         <div ref={bottomRef} />
       </div>
+
       <form onSubmit={send} className="flex gap-2 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
+        {listingId > 0 && role && (
+          <button
+            type="button"
+            onClick={openApptModal}
+            title={t("chat.appointmentTooltip")}
+            aria-label={t("chat.appointmentTooltip")}
+            className="btn-secondary relative shrink-0 px-3"
+          >
+            <CalendarClock size={18} />
+            {activeAppt && (
+              <span
+                className={`absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-slate-900 ${
+                  needsMyAction ? "bg-amber-500" : "bg-brand-600"
+                }`}
+              />
+            )}
+          </button>
+        )}
         <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("messages.placeholder")} maxLength={2000} />
         <button className="btn-primary px-3.5" disabled={!text.trim() || sending} aria-label={t("messages.send")}>
           {sending ? <Spinner className="h-4 w-4" /> : <SendHorizontal size={18} />}
         </button>
       </form>
+
+      <Modal open={apptModalOpen} onClose={() => { setApptModalOpen(false); setApptErr(null); }} title={modalTitle}>
+        <div className="space-y-4 p-5">
+          {!activeAppt ? (
+            <form onSubmit={submitCreateAppointment} noValidate className="space-y-4">
+              {role === "OWNER" && <p className="text-sm text-slate-600 dark:text-slate-300">{t("chat.ownerProposalHint")}</p>}
+              {apptContext && apptContext.booked.length > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-500/30 dark:bg-amber-500/10">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                    <Clock size={13} /> {t("viewing.bookedTitle")}
+                  </p>
+                  <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                    {apptContext.booked.slice(0, 8).map((iso) => (
+                      <li key={iso} className="rounded-md bg-white/80 px-2 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-200 dark:bg-slate-900/60 dark:text-amber-200 dark:ring-amber-500/30">
+                        {formatDateTime(iso, t.lang)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <Field label={t("viewing.date")} error={resolveAppointmentError(apptErr, t)}>
+                <input
+                  type="datetime-local"
+                  className={`input ${apptErr ? "input-error" : ""}`}
+                  min={localMinDateTime()}
+                  value={apptDate}
+                  onChange={(e) => {
+                    setApptDate(e.target.value);
+                    if (apptErr) setApptErr(null);
+                  }}
+                  required
+                />
+              </Field>
+              <Field label={t("viewing.note")}>
+                <textarea
+                  className="input min-h-[76px] resize-none"
+                  maxLength={500}
+                  placeholder={t("viewing.notePlaceholder")}
+                  value={apptNote}
+                  onChange={(e) => setApptNote(e.target.value)}
+                />
+              </Field>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setApptModalOpen(false)} className="btn-secondary">
+                  {t("common.cancel")}
+                </button>
+                <button type="submit" disabled={!apptDate || apptSubmitting} className="btn-primary">
+                  {apptSubmitting ? <Spinner className="h-4 w-4" /> : <CalendarClock size={16} />}{" "}
+                  {role === "OWNER" ? t("chat.sendProposal") : t("viewing.request")}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    {t("chat.currentAppointment")}
+                  </span>
+                  <StatusBadge status={activeAppt.status} />
+                </div>
+                <p className="mt-1.5 font-semibold text-slate-900 dark:text-white">{formatDateTime(activeAppt.date, t.lang)}</p>
+                {activeAppt.status === "RESCHEDULE_PROPOSED" && activeAppt.proposedDate && (
+                  <div className="mt-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200">
+                    <span className="font-medium">
+                      {activeAppt.proposedBy === "OWNER" ? t("dash.proposedByOwner") : t("dash.proposedBySeeker")}:
+                    </span>{" "}
+                    <b>{formatDateTime(activeAppt.proposedDate, t.lang)}</b>
+                  </div>
+                )}
+                {activeAppt.message && (
+                  <p className="mt-2 rounded-lg bg-white dark:bg-slate-900 px-3 py-2 text-xs italic text-slate-600 dark:text-slate-300 ring-1 ring-slate-200/80 dark:ring-slate-700/80">
+                    “{activeAppt.message}”
+                  </p>
+                )}
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {activeAppt.status === "PENDING" && role === "OWNER" && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={apptActionBusy}
+                        onClick={() =>
+                          runApptAction(
+                            () => api(`/appointments/${activeAppt.id}`, { method: "PATCH", body: { status: "APPROVED" } }),
+                            t("dash.approved")
+                          )
+                        }
+                        className="btn-primary btn-sm"
+                      >
+                        {apptActionBusy ? <Spinner className="h-3.5 w-3.5" /> : <Check size={14} />} {t("dash.approve")}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={apptActionBusy}
+                        onClick={() =>
+                          runApptAction(
+                            () => api(`/appointments/${activeAppt.id}`, { method: "PATCH", body: { status: "REJECTED" } }),
+                            t("dash.rejected")
+                          )
+                        }
+                        className="btn-danger btn-sm"
+                      >
+                        <X size={14} /> {t("dash.reject")}
+                      </button>
+                    </>
+                  )}
+
+                  {activeAppt.status === "RESCHEDULE_PROPOSED" && activeAppt.proposedBy !== role && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={apptActionBusy}
+                        onClick={() =>
+                          runApptAction(
+                            () => api(`/appointments/${activeAppt.id}/reschedule/respond`, { method: "PATCH", body: { action: "ACCEPT" } }),
+                            t("dash.proposalAccepted")
+                          )
+                        }
+                        className="btn-primary btn-sm"
+                      >
+                        {apptActionBusy ? <Spinner className="h-3.5 w-3.5" /> : <Check size={14} />} {t("dash.acceptProposal")}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={apptActionBusy}
+                        onClick={() =>
+                          runApptAction(
+                            () => api(`/appointments/${activeAppt.id}/reschedule/respond`, { method: "PATCH", body: { action: "DECLINE" } }),
+                            t("dash.proposalDeclined")
+                          )
+                        }
+                        className="btn-danger btn-sm"
+                      >
+                        <X size={14} /> {t("dash.declineProposal")}
+                      </button>
+                    </>
+                  )}
+
+                  {waitingOtherResponse && (
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{t("dash.waitingResponse")}</span>
+                  )}
+
+                  {(activeAppt.status === "PENDING" ||
+                    activeAppt.status === "RESCHEDULE_PROPOSED" ||
+                    (activeAppt.status === "APPROVED" && isFutureActive)) && (
+                    <button
+                      type="button"
+                      disabled={apptActionBusy}
+                      onClick={() =>
+                        runApptAction(
+                          () => api(`/appointments/${activeAppt.id}/cancel`, { method: "PATCH" }),
+                          t("dash.cancelled")
+                        )
+                      }
+                      className="btn-ghost btn-sm text-red-600 dark:text-red-400"
+                    >
+                      <X size={14} /> {t("dash.cancelAppointment")}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {canRescheduleNow ? (
+                <form onSubmit={submitReschedule} noValidate className="space-y-3 border-t border-slate-200 dark:border-slate-800 pt-4">
+                  <div className="space-y-0.5">
+                    <h4 className="text-sm font-semibold text-slate-900 dark:text-white">{t("chat.proposeNewTime")}</h4>
+                    <p className="text-xs font-medium text-brand-700 dark:text-brand-300">
+                      {t("dash.rescheduleRemaining", { n: remainingReschedules })}
+                    </p>
+                  </div>
+                  {apptContext && apptContext.booked.length > 0 && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 dark:border-amber-500/30 dark:bg-amber-500/10">
+                      <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                        <Clock size={12} /> {t("viewing.bookedTitle")}
+                      </p>
+                      <ul className="mt-1 flex flex-wrap gap-1">
+                        {apptContext.booked.slice(0, 6).map((iso) => (
+                          <li key={iso} className="rounded bg-white/80 px-2 py-0.5 text-[11px] font-medium text-amber-900 ring-1 ring-amber-200 dark:bg-slate-900/60 dark:text-amber-200 dark:ring-amber-500/30">
+                            {formatDateTime(iso, t.lang)}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  <Field label={t("viewing.date")} error={resolveAppointmentError(apptErr, t)}>
+                    <input
+                      type="datetime-local"
+                      className={`input ${apptErr ? "input-error" : ""}`}
+                      min={localMinDateTime()}
+                      value={apptDate}
+                      onChange={(e) => {
+                        setApptDate(e.target.value);
+                        if (apptErr) setApptErr(null);
+                      }}
+                      required
+                    />
+                  </Field>
+                  <Field label={t("viewing.note")}>
+                    <textarea
+                      className="input min-h-[72px] resize-none"
+                      maxLength={500}
+                      placeholder={t("chat.newNotePlaceholder")}
+                      value={apptNote}
+                      onChange={(e) => setApptNote(e.target.value)}
+                    />
+                  </Field>
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => setApptModalOpen(false)} className="btn-secondary">
+                      {t("common.cancel")}
+                    </button>
+                    <button type="submit" disabled={!apptDate || apptSubmitting} className="btn-primary">
+                      {apptSubmitting ? <Spinner className="h-4 w-4" /> : <Clock size={16} />} {t("dash.rescheduleSend")}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                !waitingOtherResponse &&
+                remainingReschedules === 0 && (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                    {t("viewing.err.rescheduleLimit")}
+                  </p>
+                )
+              )}
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }
