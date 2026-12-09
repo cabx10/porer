@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Building2, ChevronDown, LayoutDashboard, LogOut, MessageCircle, Plus, Search, UserRound } from "lucide-react";
+import { ChevronDown, LayoutDashboard, LogOut, MessageCircle, Plus, Search, UserRound } from "lucide-react";
+import Logo from "./Logo";
 import { useAuth } from "../auth";
 import { useLang, useT } from "../i18n";
 import { useUnreadMessages } from "../socket";
@@ -109,14 +110,8 @@ export default function Layout() {
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-30 border-b border-slate-200/80 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur">
         <div className="page flex h-16 items-center gap-3">
-          <Link to="/" className="mr-auto flex items-center gap-2.5">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-700 text-white shadow-sm">
-              <Building2 size={19} />
-            </span>
-            <span className="text-[15px] font-bold leading-tight text-slate-900 dark:text-white">
-              Real Estate
-              <span className="block text-xs font-medium text-slate-500 dark:text-slate-400">Rental</span>
-            </span>
+          <Link to="/" className="mr-auto" aria-label="Mavi Site">
+            <Logo />
           </Link>
 
           <NavLink to="/search" className={navLink}>
@@ -161,12 +156,7 @@ export default function Layout() {
       <footer className="bg-brand-950 text-brand-100">
         <div className="page grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-4">
           <div className="lg:col-span-2">
-            <div className="flex items-center gap-2.5">
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-white/10 text-white">
-                <Building2 size={19} />
-              </span>
-              <span className="font-bold text-white">Real Estate Rental</span>
-            </div>
+            <Logo onDark />
             <p className="mt-4 max-w-sm text-sm leading-relaxed text-brand-200">{t("footer.about")}</p>
           </div>
           <div>
@@ -212,7 +202,7 @@ export default function Layout() {
         </div>
         <div className="border-t border-white/10">
           <div className="page flex flex-col items-center justify-between gap-2 py-5 text-xs text-brand-300 sm:flex-row">
-            <span>© 2026 Real Estate Rental</span>
+            <span>© 2026 Mavi Site</span>
             <span>{t("footer.tagline")}</span>
           </div>
         </div>

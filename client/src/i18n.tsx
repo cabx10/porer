@@ -3,6 +3,7 @@ import { createContext, ReactNode, useContext, useEffect, useMemo, useState } fr
 export type Lang = "tr" | "en";
 
 const tr = {
+  "brand.tagline": "Kiralık ev & ofis platformu",
   "nav.search": "İlan Ara",
   "nav.messages": "Mesajlar",
   "nav.dashboard": "Panelim",
@@ -288,7 +289,7 @@ const tr = {
   "cta.title": "Kiraya vereceğiniz bir konut ya da işyeri mi var?",
   "cta.text": "İlan vermek ücretsizdir. Gelen randevu taleplerini panelinizden onaylar ya da reddedersiniz.",
   "cta.button": "İlan ver",
-  "footer.about": "Adana'da kiralık konut ve işyeri ilanları. Mülk sahipleri ilan verir, kiracılar görüntüleme randevusu ister.",
+  "footer.about": "Mavi Site, Adana'da kiralık konut ve işyeri ilanlarını bir araya getirir. Mülk sahipleri ilan verir, kiracılar görüntüleme randevusu ister.",
   "footer.explore": "İlanlar",
   "footer.homes": "Kiralık konutlar",
   "footer.offices": "Kiralık işyerleri",
@@ -345,6 +346,7 @@ export type TKey = keyof typeof tr;
 
 // English adds "key.one" variants for singular counts ("1 listing").
 const en: Record<TKey, string> & Record<string, string> = {
+  "brand.tagline": "Home & office rentals",
   "nav.search": "Search",
   "nav.messages": "Messages",
   "nav.dashboard": "My Dashboard",
@@ -635,7 +637,7 @@ const en: Record<TKey, string> & Record<string, string> = {
   "cta.title": "Have a home or commercial space to rent out?",
   "cta.text": "Listing is free. You approve or decline viewing requests from your dashboard.",
   "cta.button": "List a property",
-  "footer.about": "Homes and commercial space for rent in Adana. Owners publish listings, tenants request viewings.",
+  "footer.about": "Mavi Site brings together homes and commercial space for rent in Adana. Owners publish listings, tenants request viewings.",
   "footer.explore": "Listings",
   "footer.homes": "Homes for rent",
   "footer.offices": "Commercial for rent",
