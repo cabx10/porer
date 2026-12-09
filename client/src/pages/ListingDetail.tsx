@@ -4,7 +4,7 @@ import { ArrowLeft, CalendarCheck, ExternalLink, MapPin, MessageCircle, Pencil, 
 import toast from "react-hot-toast";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
-import { useT, formatDate, formatPrice } from "../i18n";
+import { useT, formatDate, formatDateTime, formatPrice, formatTime, TFunction } from "../i18n";
 import { Listing } from "../types";
 import { locationText } from "../lib/format";
 import PhotoGallery from "../components/PhotoGallery";
@@ -20,15 +20,66 @@ const localNow = () => {
   return d.toISOString().slice(0, 16);
 };
 
+const APPOINTMENT_ERROR_KEYS: Record<string, string> = {
+  INVALID_DATE: "viewing.err.invalidDate",
+  DATE_TOO_SOON: "viewing.err.tooSoon",
+  DATE_TOO_FAR: "viewing.err.tooFar",
+  APPOINTMENT_CONFLICT: "viewing.err.conflict",
+  DUPLICATE_REQUEST: "viewing.err.duplicate",
+  SAME_DATE: "viewing.err.sameDate",
+  DATE_PASSED: "viewing.err.passed",
+  MESSAGE_TOO_LONG: "viewing.err.messageTooLong",
+};
+
+interface AppointmentErr {
+  code?: string;
+  message: string;
+}
+
+function toAppointmentErr(err: unknown): AppointmentErr {
+  if (err instanceof ApiError) return { code: err.code, message: err.message };
+  return { message: (err as Error).message };
+}
+
+function resolveAppointmentError(err: AppointmentErr | null, t: TFunction): string | undefined {
+  if (!err) return undefined;
+  if (err.code && APPOINTMENT_ERROR_KEYS[err.code]) {
+    return t(APPOINTMENT_ERROR_KEYS[err.code]);
+  }
+  const msg = err.message.toLowerCase();
+  if (msg.includes("at least") && msg.includes("minutes in advance")) return t("viewing.err.tooSoon");
+  if (msg.includes("at most") && msg.includes("days in advance")) return t("viewing.err.tooFar");
+  if (msg.includes("conflicts with")) return t("viewing.err.conflict");
+  if (msg.includes("already have an active viewing")) return t("viewing.err.duplicate");
+  if (msg.includes("different date and time")) return t("viewing.err.sameDate");
+  if (msg.includes("already passed")) return t("viewing.err.passed");
+  if (msg.includes("invalid appointment date") || msg.includes("valid appointment date")) return t("viewing.err.invalidDate");
+  if (msg.includes("cannot exceed")) return t("viewing.err.messageTooLong");
+  return err.message;
+}
+
 function ViewingForm({ listingId }: { listingId: number }) {
   const t = useT();
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
+  const [dateError, setDateError] = useState<AppointmentErr | null>(null);
+  const [bookedSlots, setBookedSlots] = useState<string[]>([]);
+  const [slotDuration, setSlotDuration] = useState(60);
   const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    api<{ booked: string[]; slotDurationMinutes?: number }>(`/appointments/listing/${listingId}/booked`)
+      .then((res) => {
+        setBookedSlots(res.booked);
+        if (res.slotDurationMinutes) setSlotDuration(res.slotDurationMinutes);
+      })
+      .catch(() => setBookedSlots([]));
+  }, [listingId]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!date) return;
+    setDateError(null);
     setSending(true);
     try {
       await api("/appointments", { method: "POST", body: { listingId, date: new Date(date).toISOString(), message: note.trim() || undefined } });
@@ -36,17 +87,47 @@ function ViewingForm({ listingId }: { listingId: number }) {
       setDate("");
       setNote("");
     } catch (err) {
-      toast.error((err as Error).message);
+      setDateError(toAppointmentErr(err));
     } finally {
       setSending(false);
     }
   };
 
+  const errorText = resolveAppointmentError(dateError, t);
+
+  const formatSlotRange = (iso: string) => {
+    const endIso = new Date(new Date(iso).getTime() + slotDuration * 60 * 1000).toISOString();
+    return `${formatDateTime(iso, t.lang)}-${formatTime(endIso, t.lang)}`;
+  };
+
   return (
-    <form onSubmit={submit} className="space-y-3">
-      <Field label={t("viewing.date")}>
-        <input type="datetime-local" className="input" min={localNow()} value={date} onChange={(e) => setDate(e.target.value)} required />
+    <form onSubmit={submit} noValidate className="space-y-3">
+      <Field label={t("viewing.date")} error={errorText}>
+        <input
+          type="datetime-local"
+          className={`input ${errorText ? "input-error" : ""}`}
+          min={localNow()}
+          value={date}
+          onChange={(e) => {
+            setDate(e.target.value);
+            if (dateError) setDateError(null);
+          }}
+          required
+        />
       </Field>
+      {bookedSlots.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <p className="font-semibold">{t("viewing.bookedTitle")}</p>
+          <p className="mt-0.5 text-amber-700 dark:text-amber-300/90">{t("viewing.bookedHint")}</p>
+          <ul className="mt-1.5 flex flex-wrap gap-1.5">
+            {bookedSlots.slice(0, 6).map((iso) => (
+              <li key={iso} className="rounded-md bg-white/80 px-2 py-0.5 font-medium text-amber-900 ring-1 ring-amber-200 dark:bg-slate-900/60 dark:text-amber-200 dark:ring-amber-500/30">
+                {formatSlotRange(iso)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <Field label={t("viewing.note")}>
         <textarea className="input min-h-[72px] resize-none" maxLength={500} placeholder={t("viewing.notePlaceholder")} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>

@@ -7,12 +7,20 @@ const SECRET = process.env.JWT_SECRET || "dev-secret";
 export type AuthUser = { id: number };
 export const getUser = (req: Request) => (req as any).user as AuthUser;
 
+export function verifyToken(token: string): AuthUser {
+  const p = jwt.verify(token, SECRET) as Partial<AuthUser>;
+  if (!p || typeof p.id !== "number" || !Number.isInteger(p.id) || p.id <= 0) {
+    throw new Error("Invalid token payload");
+  }
+  return { id: p.id };
+}
+
 export const requireAuth =
   () => (req: Request, res: Response, next: NextFunction) => {
     const header = req.headers.authorization;
-    if (!header) return res.status(401).json({ error: "Unauthorized" });
+    if (!header || !/^Bearer\s+/i.test(header)) return res.status(401).json({ error: "Unauthorized" });
     try {
-      const p = jwt.verify(header.replace("Bearer ", ""), SECRET) as AuthUser;
+      const p = verifyToken(header.replace(/^Bearer\s+/i, "").trim());
       (req as any).user = { id: p.id };
       next();
     } catch {

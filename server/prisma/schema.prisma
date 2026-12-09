@@ -47,15 +47,22 @@ model Listing {
 }
 
 model Appointment {
-  id        Int      @id @default(autoincrement())
-  date      DateTime
-  message   String?
-  status    String   @default("PENDING") // PENDING | APPROVED | REJECTED
-  listingId Int
-  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
-  seekerId  Int
-  seeker    User     @relation(fields: [seekerId], references: [id])
-  createdAt DateTime @default(now())
+  id                    Int       @id @default(autoincrement())
+  date                  DateTime
+  proposedDate          DateTime?
+  proposedBy            String?   // OWNER | SEEKER
+  ownerRescheduleCount  Int       @default(0)
+  seekerRescheduleCount Int       @default(0)
+  message               String?
+  status                String    @default("PENDING") // PENDING | APPROVED | REJECTED | CANCELLED | RESCHEDULE_PROPOSED
+  listingId             Int
+  listing               Listing   @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  seekerId              Int
+  seeker                User      @relation(fields: [seekerId], references: [id])
+  createdAt             DateTime  @default(now())
+
+  @@index([listingId, date, status])
+  @@index([seekerId, listingId, status])
 }
 
 model Message {
