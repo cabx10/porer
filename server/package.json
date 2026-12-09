@@ -6,7 +6,8 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "seed": "prisma db seed",
-    "sync-geo": "tsx scripts/sync-adana-geo.ts"
+    "sync-geo": "tsx scripts/sync-adana-geo.ts",
+    "build-districts": "tsx scripts/build-adana-districts.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

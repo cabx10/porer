@@ -10,6 +10,9 @@
  *     cd server && node scripts/sync-adana-geo.ts
  *   Docker (updates server JSON):
  *     docker compose exec api npm run sync-geo
+ *
+ * Afterwards rebuild the district outlines so they match the new neighborhoods:
+ *     cd server && npm run build-districts
  */
 import fs from "fs";
 import path from "path";
@@ -204,11 +207,6 @@ async function main() {
     process.stdout.write(".");
   }
   console.log("");
-
-  // Keep Turgut Özal Mahallesi under Çukurova for compatibility with existing demo listings
-  if (districtMap["Çukurova"]) {
-    districtMap["Çukurova"].add("Turgut Özal Mahallesi");
-  }
 
   const outDir = path.join(process.cwd(), "data");
   fs.mkdirSync(outDir, { recursive: true });
