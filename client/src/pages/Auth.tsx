@@ -476,6 +476,13 @@ export default function Auth({ mode }: { mode: Mode }) {
                 {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
             </div>
+            {isLogin && (
+              <div className="mt-1.5 text-right">
+                <Link to="/forgot-password" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">
+                  {t("forgot.link")}
+                </Link>
+              </div>
+            )}
             {!isLogin && (
               <ul className="mt-2 grid grid-cols-1 gap-1 rounded-xl bg-slate-50 p-2.5 text-xs dark:bg-slate-800/60">
                 {pwRules.map(({ key, label }) => {

@@ -1,4 +1,5 @@
 import { Router, Request, Response, NextFunction } from "express";
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { prisma } from "./db";
@@ -372,6 +373,141 @@ authRouter.post(
       throw new AppError(401, "Wrong email or password", "INVALID_CREDENTIALS");
     }
     res.json(issue(user));
+  })
+);
+
+// Forgot password, step 1: email a reset code.
+// Always answers the same way so the response does not reveal whether the email is registered.
+authRouter.post(
+  "/password/forgot",
+  asyncHandler(async (req, res) => {
+    const email = validateEmail(req.body?.email);
+    const rateKeys = [`ip:${getClientIp(req)}`, `reset:${email}`];
+    await assertWithinRateLimit(rateKeys);
+
+    const user = await prisma.user.findFirst({
+      where: { email: { equals: email, mode: "insensitive" } },
+      select: { id: true, name: true, email: true },
+    });
+
+    let resetId: string = crypto.randomUUID();
+
+    if (user) {
+      const latest = await prisma.passwordReset.findFirst({
+        where: { userId: user.id, consumedAt: null, expiresAt: { gt: new Date() } },
+        orderBy: { createdAt: "desc" },
+      });
+      const inCooldown =
+        latest && Date.now() - latest.createdAt.getTime() < OTP_CONFIG.resendCooldownSeconds * 1000;
+
+      if (latest && inCooldown) {
+        // A code was just sent: keep using it instead of sending another one.
+        resetId = latest.id;
+      } else {
+        await prisma.passwordReset.updateMany({
+          where: { userId: user.id, consumedAt: null },
+          data: { consumedAt: new Date() },
+        });
+
+        const code = generateOtpCode();
+        await prisma.passwordReset.create({
+          data: {
+            id: resetId,
+            userId: user.id,
+            codeHash: hashOtpCode(resetId, "EMAIL", code),
+            expiresAt: new Date(Date.now() + OTP_CONFIG.codeTtlSeconds * 1000),
+          },
+        });
+
+        await getEmailProvider().sendOtp({
+          to: user.email,
+          name: user.name,
+          code,
+          ttlMinutes: Math.round(OTP_CONFIG.codeTtlSeconds / 60),
+        });
+      }
+    }
+
+    await recordRateLimitEvents(rateKeys);
+    res.json({
+      resetId,
+      emailMasked: maskEmail(email),
+      expiresInSeconds: OTP_CONFIG.codeTtlSeconds,
+      resendCooldownSeconds: OTP_CONFIG.resendCooldownSeconds,
+    });
+  })
+);
+
+// Forgot password, step 2: check the code and set the new password.
+authRouter.post(
+  "/password/reset",
+  asyncHandler(async (req, res) => {
+    const resetId = typeof req.body?.resetId === "string" ? req.body.resetId.trim() : "";
+    const code = typeof req.body?.code === "string" ? req.body.code.trim() : "";
+    if (!/^\d{6}$/.test(code)) {
+      throw new AppError(400, "Verification code must be 6 digits", "INVALID_CODE");
+    }
+    const newPassword = validatePassword(req.body?.newPassword);
+
+    const reset = resetId ? await prisma.passwordReset.findUnique({ where: { id: resetId } }) : null;
+    if (!reset || reset.consumedAt || reset.expiresAt.getTime() <= Date.now()) {
+      throw new AppError(400, "The code has expired. Please request a new one.", "CODE_EXPIRED");
+    }
+    if (reset.attempts >= OTP_CONFIG.maxAttempts) {
+      throw new AppError(429, "Too many wrong attempts. Please request a new code.", "CODE_LOCKED");
+    }
+
+    if (!verifyOtpHash(reset.id, "EMAIL", code, reset.codeHash)) {
+      await prisma.passwordReset.update({
+        where: { id: reset.id },
+        data: { attempts: { increment: 1 } },
+      });
+      throw new AppError(400, "The verification code is incorrect", "INVALID_CODE", {
+        remainingAttempts: Math.max(0, OTP_CONFIG.maxAttempts - reset.attempts - 1),
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    const consumed = await prisma.$transaction(async (tx) => {
+      // Mark the code used first; if another request already used it, stop.
+      const r = await tx.passwordReset.updateMany({
+        where: { id: reset.id, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+      if (r.count === 0) return false;
+      await tx.user.update({ where: { id: reset.userId }, data: { password: passwordHash } });
+      return true;
+    });
+    if (!consumed) {
+      throw new AppError(400, "The code has expired. Please request a new one.", "CODE_EXPIRED");
+    }
+
+    res.json({ ok: true });
+  })
+);
+
+// Signed-in user changes their password.
+authRouter.put(
+  "/password",
+  requireAuth(),
+  asyncHandler(async (req, res) => {
+    const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
+    const newPassword = validatePassword(req.body?.newPassword);
+
+    const user = await prisma.user.findUnique({ where: { id: getUser(req).id } });
+    // 400 rather than 401: the client signs the user out on any 401.
+    if (!user || !(await bcrypt.compare(currentPassword, user.password))) {
+      throw new AppError(400, "Current password is incorrect", "WRONG_PASSWORD");
+    }
+    if (await bcrypt.compare(newPassword, user.password)) {
+      throw new AppError(400, "New password must be different from the current one", "SAME_PASSWORD");
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { password: await bcrypt.hash(newPassword, 10) },
+    });
+    res.json({ ok: true });
   })
 );
 

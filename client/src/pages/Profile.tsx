@@ -4,8 +4,9 @@ import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { useT } from "../i18n";
 import { User } from "../types";
-import { formatTrPhoneInput, isValidPhone } from "../lib/validate";
+import { formatTrPhoneInput, isValidPassword, isValidPhone } from "../lib/validate";
 import { Field, Spinner, TrPhoneInput } from "../components/ui";
+import PasswordRules from "../components/PasswordRules";
 
 export default function Profile() {
   const t = useT();
@@ -92,6 +93,88 @@ export default function Profile() {
           </button>
         </div>
       </form>
+
+      <ChangePasswordForm />
     </div>
+  );
+}
+
+function ChangePasswordForm() {
+  const t = useT();
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [errors, setErrors] = useState<{ current?: string; next?: string }>({});
+  const [saving, setSaving] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const err: typeof errors = {};
+    if (!current) err.current = t("auth.err.passwordRequired");
+    if (!isValidPassword(next)) err.next = t("auth.err.password");
+    setErrors(err);
+    if (Object.keys(err).length) return;
+
+    setSaving(true);
+    try {
+      await api("/auth/password", { method: "PUT", body: { currentPassword: current, newPassword: next } });
+      setCurrent("");
+      setNext("");
+      toast.success(t("profile.password.saved"));
+    } catch (e) {
+      if (e instanceof ApiError) {
+        if (e.code === "WRONG_PASSWORD") {
+          setErrors({ current: t("profile.password.wrongCurrent") });
+          return;
+        }
+        if (e.code === "SAME_PASSWORD") {
+          setErrors({ next: t("profile.password.same") });
+          return;
+        }
+        if (e.code === "INVALID_PASSWORD") {
+          setErrors({ next: t("auth.err.password") });
+          return;
+        }
+      }
+      toast.error((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} noValidate className="card mt-6 space-y-5 p-6">
+      <h2 className="text-lg font-semibold text-slate-900 dark:text-white">{t("profile.password.title")}</h2>
+      <Field label={t("profile.password.current")} error={errors.current}>
+        <input
+          className={`input ${errors.current ? "input-error" : ""}`}
+          type="password"
+          autoComplete="current-password"
+          value={current}
+          onChange={(e) => {
+            setCurrent(e.target.value);
+            if (errors.current) setErrors({ ...errors, current: undefined });
+          }}
+        />
+      </Field>
+      <Field label={t("profile.password.new")} error={errors.next}>
+        <input
+          className={`input ${errors.next ? "input-error" : ""}`}
+          type="password"
+          autoComplete="new-password"
+          maxLength={24}
+          value={next}
+          onChange={(e) => {
+            setNext(e.target.value);
+            if (errors.next) setErrors({ ...errors, next: undefined });
+          }}
+        />
+        <PasswordRules password={next} />
+      </Field>
+      <div className="flex justify-end">
+        <button className="btn-primary" disabled={saving}>
+          {saving && <Spinner className="h-4 w-4" />} {t("profile.password.submit")}
+        </button>
+      </div>
+    </form>
   );
 }
