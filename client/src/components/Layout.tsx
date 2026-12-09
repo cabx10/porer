@@ -4,6 +4,7 @@ import { ChevronDown, LayoutDashboard, LogOut, MessageCircle, Plus, Search, User
 import Logo from "./Logo";
 import { useAuth } from "../auth";
 import { useLang, useT } from "../i18n";
+import { useUnreadMessages } from "../socket";
 import { ThemeToggle } from "../theme";
 
 function LangSwitch() {
@@ -23,9 +24,19 @@ function LangSwitch() {
   );
 }
 
+function UnreadBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white">
+      {count > 99 ? "99+" : count}
+    </span>
+  );
+}
+
 function UserMenu() {
   const t = useT();
   const { user, signOut } = useAuth();
+  const { unreadCount } = useUnreadMessages();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -43,9 +54,12 @@ function UserMenu() {
   const item = "flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800";
   return (
     <div className="relative" ref={ref}>
-      <button onClick={() => setOpen(!open)} className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2 transition hover:bg-slate-100 dark:hover:bg-slate-800">
-        <span className="grid h-8 w-8 place-items-center rounded-full bg-brand-100 dark:bg-brand-900/60 text-sm font-bold text-brand-800 dark:text-brand-200">
+      <button onClick={() => setOpen(!open)} className="relative flex items-center gap-2 rounded-full py-1 pl-1 pr-2 transition hover:bg-slate-100 dark:hover:bg-slate-800">
+        <span className="relative grid h-8 w-8 place-items-center rounded-full bg-brand-100 dark:bg-brand-900/60 text-sm font-bold text-brand-800 dark:text-brand-200">
           {user.name.charAt(0).toLocaleUpperCase("tr")}
+          {unreadCount > 0 && (
+            <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-red-600 ring-2 ring-white dark:ring-slate-900 sm:hidden" />
+          )}
         </span>
         <span className="hidden max-w-[120px] truncate text-sm font-medium text-slate-700 dark:text-slate-200 md:block">{user.name}</span>
         <ChevronDown size={16} className="text-slate-400" />
@@ -59,8 +73,11 @@ function UserMenu() {
           <Link to="/dashboard" className={item}>
             <LayoutDashboard size={16} /> {t("nav.dashboard")}
           </Link>
-          <Link to="/messages" className={item}>
-            <MessageCircle size={16} /> {t("nav.messages")}
+          <Link to="/messages" className={`${item} justify-between`}>
+            <span className="flex items-center gap-2.5">
+              <MessageCircle size={16} /> {t("nav.messages")}
+            </span>
+            <UnreadBadge count={unreadCount} />
           </Link>
           <Link to="/profile" className={item}>
             <UserRound size={16} /> {t("nav.profile")}
@@ -83,6 +100,7 @@ function UserMenu() {
 export default function Layout() {
   const t = useT();
   const { user } = useAuth();
+  const { unreadCount } = useUnreadMessages();
   const navLink = ({ isActive }: { isActive: boolean }) =>
     `hidden items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition sm:inline-flex ${
       isActive ? "text-brand-800 dark:text-brand-200" : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
@@ -102,6 +120,7 @@ export default function Layout() {
           {user && (
             <NavLink to="/messages" className={navLink}>
               <MessageCircle size={16} /> {t("nav.messages")}
+              <UnreadBadge count={unreadCount} />
             </NavLink>
           )}
           <ThemeToggle />

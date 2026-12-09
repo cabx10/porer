@@ -10,6 +10,93 @@ const MAX_LOCATION_LENGTH = 100;
 const MAX_ADDRESS_LENGTH = 300;
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_GEO_NAMES = 30;
+const MAX_NAME_LENGTH = 100;
+const MIN_PASSWORD_LENGTH = 6;
+const MAX_PASSWORD_LENGTH = 24;
+
+const TR_PHONE_FORMAT = /^\+90 \(5\d{2}\) \d{3} \d{2} \d{2}$/;
+const TR_GSM_PREFIX = /^5(?:0[1567]|1[06]|24|3\d|4\d|5[1-59]|61)/;
+
+export function isValidEmailFormat(email: string): boolean {
+  const trimmed = email.trim();
+  if (!trimmed || trimmed.length > 254 || /\s/.test(trimmed)) return false;
+  const parts = trimmed.split("@");
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  if (!local || local.length > 64) return false;
+  if (local.startsWith(".") || local.endsWith(".") || local.includes("..")) return false;
+  if (!/^[a-zA-Z0-9._%+-]+$/.test(local)) return false;
+  if (!domain || domain.length < 3 || domain.length > 253) return false;
+  if (domain.startsWith(".") || domain.endsWith(".") || domain.includes("..")) return false;
+  const labels = domain.split(".");
+  if (labels.length < 2) return false;
+  const labelRe = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
+  if (!labels.every((l) => labelRe.test(l))) return false;
+  const tld = labels[labels.length - 1];
+  if (!/^[a-zA-Z]{2,24}$/.test(tld)) return false;
+  return true;
+}
+
+export function isValidTurkishPhoneFormat(phone: string): boolean {
+  const trimmed = phone.trim();
+  if (!TR_PHONE_FORMAT.test(trimmed)) return false;
+  const digits = trimmed.replace(/\D/g, ""); // 905XXXXXXXXX (12 digits)
+  const mobile = digits.slice(2); // 5XXXXXXXXX (10 digits)
+  if (!TR_GSM_PREFIX.test(mobile)) return false;
+  if (/^(\d)\1{6}$/.test(mobile.slice(3))) return false;
+  return true;
+}
+
+export function isValidPasswordFormat(password: string): boolean {
+  return (
+    password.length >= MIN_PASSWORD_LENGTH &&
+    password.length <= MAX_PASSWORD_LENGTH &&
+    /[A-ZÇĞİÖŞÜ]/.test(password) &&
+    /[a-zçğıöşü]/.test(password) &&
+    /[0-9]/.test(password) &&
+    /[^A-Za-zÇĞİÖŞÜçğıöşü0-9\s]/.test(password)
+  );
+}
+
+export function validateName(raw: unknown): string {
+  if (typeof raw !== "string") {
+    throw new AppError(400, "Name is required", "INVALID_NAME");
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length < 2 || trimmed.length > MAX_NAME_LENGTH) {
+    throw new AppError(400, `Name must be between 2 and ${MAX_NAME_LENGTH} characters`, "INVALID_NAME");
+  }
+  return trimmed;
+}
+
+export function validateEmail(raw: unknown): string {
+  if (typeof raw !== "string" || !isValidEmailFormat(raw)) {
+    throw new AppError(400, "Please enter a valid email address", "INVALID_EMAIL");
+  }
+  return raw.trim().toLowerCase();
+}
+
+export function validateTurkishPhone(raw: unknown): string {
+  if (typeof raw !== "string" || !isValidTurkishPhoneFormat(raw)) {
+    throw new AppError(
+      400,
+      "Please enter a valid Turkish mobile number in +90 (5xx) xxx xx xx format",
+      "INVALID_PHONE"
+    );
+  }
+  return raw.trim();
+}
+
+export function validatePassword(raw: unknown): string {
+  if (typeof raw !== "string" || !isValidPasswordFormat(raw)) {
+    throw new AppError(
+      400,
+      `Password must be ${MIN_PASSWORD_LENGTH}–${MAX_PASSWORD_LENGTH} characters and include at least 1 uppercase letter, 1 lowercase letter, 1 number, and 1 special character`,
+      "INVALID_PASSWORD"
+    );
+  }
+  return raw;
+}
 
 export function parseFiniteNumber(value: unknown): number | undefined {
   if (value === undefined || value === null || value === "") return undefined;

@@ -1,17 +1,17 @@
 import { FormEvent, useState } from "react";
 import toast from "react-hot-toast";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { useT } from "../i18n";
 import { User } from "../types";
-import { isValidPhone } from "../lib/validate";
-import { Field, Spinner } from "../components/ui";
+import { formatTrPhoneInput, isValidPhone } from "../lib/validate";
+import { Field, Spinner, TrPhoneInput } from "../components/ui";
 
 export default function Profile() {
   const t = useT();
   const { user, updateUser } = useAuth();
   const [name, setName] = useState(user?.name ?? "");
-  const [phone, setPhone] = useState(user?.phone ?? "");
+  const [phone, setPhone] = useState(formatTrPhoneInput(user?.phone ?? ""));
   const [errors, setErrors] = useState<{ name?: string; phone?: string }>({});
   const [saving, setSaving] = useState(false);
 
@@ -28,6 +28,21 @@ export default function Profile() {
       updateUser(res.user);
       toast.success(t("profile.saved"));
     } catch (e) {
+      if (e instanceof ApiError) {
+        if (e.code === "INVALID_NAME") {
+          setErrors({ name: t("auth.err.name") });
+          return;
+        }
+        if (e.code === "INVALID_PHONE") {
+          setErrors({ phone: t("auth.err.phone") });
+          return;
+        }
+        if (e.code === "PHONE_IN_USE") {
+          setErrors({ phone: t("auth.err.phoneInUse") });
+          toast.error(t("auth.err.phoneInUse"));
+          return;
+        }
+      }
       toast.error((e as Error).message);
     } finally {
       setSaving(false);
@@ -38,7 +53,7 @@ export default function Profile() {
     <div className="page max-w-xl py-10">
       <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{t("nav.profile")}</h1>
       <p className="mb-6 mt-1 text-slate-500 dark:text-slate-400">{t("profile.subtitle")}</p>
-      <form onSubmit={submit} className="card space-y-5 p-6">
+      <form onSubmit={submit} noValidate className="card space-y-5 p-6">
         <div className="flex items-center gap-4 border-b border-slate-100 dark:border-slate-800 pb-5">
           <span className="grid h-14 w-14 place-items-center rounded-full bg-brand-100 dark:bg-brand-900/60 text-xl font-bold text-brand-800 dark:text-brand-200">
             {user?.name.charAt(0).toLocaleUpperCase("tr")}
@@ -49,13 +64,27 @@ export default function Profile() {
           </div>
         </div>
         <Field label={t("auth.name")} error={errors.name}>
-          <input className={`input ${errors.name ? "input-error" : ""}`} value={name} onChange={(e) => setName(e.target.value)} />
+          <input
+            className={`input ${errors.name ? "input-error" : ""}`}
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (errors.name) setErrors({ ...errors, name: undefined });
+            }}
+          />
         </Field>
         <Field label={t("auth.email")} hint={t("profile.emailHint")}>
           <input className="input" value={user?.email ?? ""} disabled />
         </Field>
         <Field label={t("auth.phone")} error={errors.phone} hint={t("auth.phoneHint")}>
-          <input className={`input ${errors.phone ? "input-error" : ""}`} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="05XX XXX XX XX" />
+          <TrPhoneInput
+            value={phone}
+            onChange={(next) => {
+              setPhone(next);
+              if (errors.phone) setErrors({ ...errors, phone: undefined });
+            }}
+            hasError={Boolean(errors.phone)}
+          />
         </Field>
         <div className="flex justify-end">
           <button className="btn-primary" disabled={saving}>

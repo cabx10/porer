@@ -14,10 +14,53 @@ model User {
   email            String        @unique
   password         String
   phone            String?
+  phoneNormalized  String?       @unique
+  emailVerifiedAt  DateTime?
+  phoneVerifiedAt  DateTime?
   listings         Listing[]
   appointments     Appointment[]
   sentMessages     Message[]     @relation("SentMessages")
   receivedMessages Message[]     @relation("ReceivedMessages")
+}
+
+model PendingRegistration {
+  id           String             @id @default(cuid())
+  name         String
+  email        String
+  phone        String
+  phoneE164    String
+  passwordHash String
+  expiresAt    DateTime
+  createdAt    DateTime           @default(now())
+  codes        VerificationCode[]
+
+  @@index([email])
+  @@index([phoneE164])
+  @@index([expiresAt])
+}
+
+model VerificationCode {
+  id                    Int                 @id @default(autoincrement())
+  pendingRegistrationId String
+  pendingRegistration   PendingRegistration @relation(fields: [pendingRegistrationId], references: [id], onDelete: Cascade)
+  channel               String              // EMAIL | SMS
+  target                String
+  codeHash              String
+  attempts              Int                 @default(0)
+  expiresAt             DateTime
+  consumedAt            DateTime?
+  createdAt             DateTime            @default(now())
+
+  @@index([pendingRegistrationId, channel, consumedAt])
+  @@index([target, channel, createdAt])
+}
+
+model OtpRateLimitEvent {
+  id        Int      @id @default(autoincrement())
+  key       String
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
 }
 
 model Listing {
