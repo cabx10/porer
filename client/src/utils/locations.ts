@@ -174,7 +174,6 @@ export const locationData: Record<string, Record<string, string[]>> = {
       "Söğütlü Mahallesi",
       "Şambayadı Mahallesi",
       "Toros Mahallesi",
-      "Turgut Özal Mahallesi",
       "Yeni Mahalle",
       "Yurt Mahallesi",
       "Yüzüncüyıl Mahallesi"

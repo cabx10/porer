@@ -13,6 +13,7 @@ import Dashboard from "./pages/Dashboard";
 import Messages from "./pages/Messages";
 import Profile from "./pages/Profile";
 import Auth from "./pages/Auth";
+import ForgotPassword from "./pages/ForgotPassword";
 import NotFound from "./pages/NotFound";
 
 export default function App() {
@@ -35,6 +36,7 @@ export default function App() {
                 <Route path="profile" element={<RequireAuth><Profile /></RequireAuth>} />
                 <Route path="login" element={<Auth mode="login" />} />
                 <Route path="register" element={<Auth mode="register" />} />
+                <Route path="forgot-password" element={<ForgotPassword />} />
                 <Route path="*" element={<NotFound />} />
               </Route>
             </Routes>
