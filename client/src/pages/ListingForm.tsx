@@ -189,17 +189,21 @@ export default function ListingForm() {
 
   const submit = async () => {
     if (!validate(0) || !validate(1)) return;
-    const parsedR = form.rooms.includes("+") ? form.rooms.split("+")[0].trim() : form.rooms;
+    const parsedR = form.rooms.includes("+") ? Number(form.rooms.split("+")[0].trim()) : Number(form.rooms);
     const body = new FormData();
     Object.entries(form).forEach(([k, v]) => {
-      if (k === "rooms") body.append("rooms", parsedR);
+      if (k === "rooms") body.append("rooms", String(parsedR));
       else body.append(k, v === null ? "" : String(v));
     });
     files.forEach((f) => body.append("photos", f));
     setSaving(true);
     try {
       const saved = await api<Listing>(editing ? `/listings/${id}` : "/listings", { method: editing ? "PUT" : "POST", body });
-      toast.success(editing ? t("form.updated") : t("form.published"));
+      toast.success(
+        editing
+          ? "İlanınız güncellendi ve tekrar admin onayına gönderildi."
+          : "İlanınız oluşturuldu ve admin onayına gönderildi. Onaylandığında yayınlanacaktır."
+      );
       navigate(`/listings/${saved.id}`);
     } catch (err) {
       toast.error((err as Error).message);
@@ -373,6 +377,9 @@ export default function ListingForm() {
 
         {step === 3 && (
           <div className="space-y-5">
+            <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900 dark:border-amber-700/40 dark:bg-amber-950/30 dark:text-amber-200">
+              İlanınız gönderildikten sonra <b>admin onayına</b> düşecektir. Onaylandığında aramalarda otomatik olarak yayınlanır.
+            </div>
             <p className="text-sm text-slate-500 dark:text-slate-400">{t("form.reviewHint")}</p>
             <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">
               <div className="relative aspect-[16/9] bg-slate-100 dark:bg-slate-800">

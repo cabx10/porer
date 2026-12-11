@@ -1,0 +1,63 @@
+import { prisma } from "./db";
+
+/**
+ * Kod üzerinden doğrudan ADMIN yetkisi verilecek e-posta adresleri.
+ *
+ * Kurulum:
+ * 1. Bu dosyayı `server/src/adminEmails.ts` olarak kopyalayın:
+ *    cp server/src/adminEmails.ts.example server/src/adminEmails.ts
+ * 2. Aşağıdaki `CONFIG_ADMIN_EMAILS` listesine yetki vermek istediğiniz
+ *    e-posta adreslerini ekleyip kaydedin.
+ *    (`server/src/adminEmails.ts` dosyası `.gitignore` içinde olduğu için git'e gönderilmez.)
+ *
+ * Alternatif olarak ortam değişkeni (`ADMIN_EMAILS="a@b.com,c@d.com"`) de kullanılabilir.
+ */
+export const CONFIG_ADMIN_EMAILS: string[] = [
+  // "admin@example.com",
+];
+
+function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+export function getConfiguredAdminEmails(): string[] {
+  const fromEnv = (process.env.ADMIN_EMAILS || "")
+    .split(/[,;\s]+/)
+    .map(normalizeEmail)
+    .filter(Boolean);
+
+  const combined = [...CONFIG_ADMIN_EMAILS.map(normalizeEmail), ...fromEnv].filter(Boolean);
+  return Array.from(new Set(combined));
+}
+
+export function isConfigAdminEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const target = normalizeEmail(email);
+  return getConfiguredAdminEmails().includes(target);
+}
+
+/**
+ * Ensures all existing users whose email is listed in CONFIG_ADMIN_EMAILS (or ADMIN_EMAILS env)
+ * have role = "ADMIN" in the database. Runs on server startup and admin management sync.
+ */
+export async function syncConfiguredAdmins(): Promise<number> {
+  const emails = getConfiguredAdminEmails();
+  if (emails.length === 0) return 0;
+
+  let promoted = 0;
+  for (const email of emails) {
+    const res = await prisma.user.updateMany({
+      where: {
+        email: { equals: email, mode: "insensitive" },
+        role: { not: "ADMIN" },
+      },
+      data: { role: "ADMIN" },
+    });
+    promoted += res.count;
+  }
+
+  if (promoted > 0) {
+    console.log(`[adminEmails] Promoted ${promoted} configured admin account(s).`);
+  }
+  return promoted;
+}
