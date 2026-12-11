@@ -14,6 +14,7 @@ vite.config.*.timestamp-*
 .env.*
 !.env.example
 .env*.local
+server/src/adminEmails.ts
 
 # ---- User-uploaded listing photos ----
 server/uploads/

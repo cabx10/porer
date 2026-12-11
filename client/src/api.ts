@@ -11,7 +11,7 @@ export class ApiError extends Error {
 
 // All requests go through the Vite proxy (/api, /uploads, /socket.io), so the
 // client never hard-codes the API host.
-export async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, opts: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
   const token = localStorage.getItem("token");
   const isForm = opts.body instanceof FormData;
   const res = await fetch(`/api${path}`, {
@@ -19,6 +19,7 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
     headers: {
       ...(isForm || opts.body === undefined ? {} : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(opts.headers ?? {}),
     },
     body: opts.body === undefined ? undefined : isForm ? (opts.body as FormData) : JSON.stringify(opts.body),
   });
@@ -28,6 +29,20 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
     data = await res.json();
   } catch {
     // empty or non-JSON body
+  }
+
+  // If the user was banned while signed in or tried signing in while banned,
+  // clear any user session and open the Ban Modal with reason, duration & appeal option.
+  if (res.status === 403 && data?.code === "USER_BANNED" && data?.ban) {
+    if (token) {
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+    }
+    window.dispatchEvent(
+      new CustomEvent("auth:banned", {
+        detail: { ban: data.ban, appealToken: data.appealToken },
+      })
+    );
   }
 
   // A stored token that the server rejects means the session is gone

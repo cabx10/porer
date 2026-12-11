@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { ArrowLeft, CalendarCheck, ExternalLink, MapPin, MessageCircle, Pencil, Phone, SearchX } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CalendarCheck, Clock, ExternalLink, Flag, MapPin, MessageCircle, Pencil, Phone, SearchX } from "lucide-react";
 import toast from "react-hot-toast";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
@@ -10,6 +10,7 @@ import { locationText } from "../lib/format";
 import PhotoGallery from "../components/PhotoGallery";
 import MapView from "../components/MapView";
 import ChatBox from "../components/ChatBox";
+import ReportModal from "../components/ReportModal";
 import { ListingSpecs, TypeBadge } from "../components/ListingCard";
 import { EmptyState, Field, Modal, PageLoader, Spinner } from "../components/ui";
 
@@ -147,6 +148,7 @@ export default function ListingDetail() {
   const [listing, setListing] = useState<Listing | null>(null);
   const [status, setStatus] = useState<"loading" | "ok" | "notFound" | "error">("loading");
   const [chatOpen, setChatOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
 
   useEffect(() => {
     setStatus("loading");
@@ -184,6 +186,35 @@ export default function ListingDetail() {
       <Link to="/search" className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-brand-700 dark:hover:text-brand-300">
         <ArrowLeft size={16} /> {t("detail.backToListings")}
       </Link>
+
+      {l.status === "PENDING" && (
+        <div className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-200">
+          <Clock size={18} className="mt-0.5 shrink-0" />
+          <div>
+            <p className="font-semibold">Bu ilan şu an admin onayı bekliyor</p>
+            <p className="mt-0.5 text-xs opacity-90">
+              İlanınız admin tarafından onaylandıktan sonra herkese açık aramalarda yayınlanacaktır. Şu an yalnızca siz önizleyebiliyorsunuz.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {l.status === "REJECTED" && (
+        <div className="mb-5 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 dark:border-red-800/50 dark:bg-red-950/30 dark:text-red-200">
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+          <div>
+            <p className="font-semibold">Bu ilan admin tarafından reddedildi</p>
+            {l.rejectionReason && (
+              <p className="mt-1 text-xs">
+                <b>Red sebebi:</b> {l.rejectionReason}
+              </p>
+            )}
+            <p className="mt-1 text-xs opacity-90">
+              İlanı düzenleyip kaydettiğinizde tekrar admin onayına gönderilir.
+            </p>
+          </div>
+        </div>
+      )}
 
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -281,6 +312,13 @@ export default function ListingDetail() {
                 <button onClick={() => setChatOpen(true)} className="btn-secondary w-full">
                   <MessageCircle size={18} /> {t("detail.message")}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setReportOpen(true)}
+                  className="btn-ghost btn-sm w-full text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
+                >
+                  <Flag size={14} /> İlanı Bildir / Şikayet Et
+                </button>
               </>
             ) : (
               <div className="space-y-3 text-center">
@@ -295,17 +333,27 @@ export default function ListingDetail() {
       </div>
 
       {user && !isOwner && (
-        <Modal
-          open={chatOpen}
-          onClose={() => setChatOpen(false)}
-          title={
-            <span>
-              {l.owner?.name} <span className="font-normal text-slate-500 dark:text-slate-400">· {l.title}</span>
-            </span>
-          }
-        >
-          <ChatBox listingId={l.id} otherUserId={l.ownerId} className="h-[60vh]" />
-        </Modal>
+        <>
+          <Modal
+            open={chatOpen}
+            onClose={() => setChatOpen(false)}
+            title={
+              <span>
+                {l.owner?.name} <span className="font-normal text-slate-500 dark:text-slate-400">· {l.title}</span>
+              </span>
+            }
+          >
+            <ChatBox listingId={l.id} otherUserId={l.ownerId} className="h-[60vh]" />
+          </Modal>
+
+          <ReportModal
+            open={reportOpen}
+            onClose={() => setReportOpen(false)}
+            targetType="LISTING"
+            listingId={l.id}
+            previewText={l.title}
+          />
+        </>
       )}
     </div>
   );
