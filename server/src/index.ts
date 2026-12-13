@@ -59,6 +59,25 @@ io.on("connection", (socket) => {
     return;
   }
   socket.join("user_" + userId);
+
+  const parseChatViewRoom = (payload: unknown): string | null => {
+    if (!payload || typeof payload !== "object") return null;
+    const { listingId, otherUserId } = payload as { listingId?: unknown; otherUserId?: unknown };
+    const lid = typeof listingId === "number" ? listingId : Number(listingId);
+    const oid = typeof otherUserId === "number" ? otherUserId : Number(otherUserId);
+    if (!Number.isInteger(lid) || lid < 0 || !Number.isInteger(oid) || oid <= 0) return null;
+    return `chat_view_${userId}_${lid}_${oid}`;
+  };
+
+  socket.on("chat:active", (payload) => {
+    const room = parseChatViewRoom(payload);
+    if (room) socket.join(room);
+  });
+
+  socket.on("chat:inactive", (payload) => {
+    const room = parseChatViewRoom(payload);
+    if (room) socket.leave(room);
+  });
 });
 
 app.set("io", io); // To access io from routers

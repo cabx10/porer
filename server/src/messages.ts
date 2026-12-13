@@ -3,8 +3,41 @@ import { prisma } from "./db";
 import { getUser, requireAuth } from "./auth";
 import { AppError, asyncHandler, parseNonNegativeInt, parsePositiveInt } from "./middleware/errorHandler";
 import { validateMessageInput } from "./validation";
+import { getEmailProvider } from "./providers/email";
 
 export const messagesRouter = Router();
+
+// Prevent email spam when a user sends multiple rapid messages in the same conversation.
+// Resets automatically when the other party replies (indicating they have seen the conversation).
+const MESSAGE_EMAIL_COOLDOWN_MS = 5 * 60 * 1000; // 5 minutes
+const lastMessageEmailSentAt = new Map<string, number>();
+
+function messageEmailKey(senderId: number, receiverId: number, listingId: number | null): string {
+  return `${senderId}:${receiverId}:${listingId ?? 0}`;
+}
+
+function shouldSendMessageEmail(senderId: number, receiverId: number, listingId: number | null): boolean {
+  const now = Date.now();
+
+  // The sender is replying, so any cooldown for the reverse direction (receiver -> sender) resets
+  lastMessageEmailSentAt.delete(messageEmailKey(receiverId, senderId, listingId));
+
+  // Periodic cleanup to keep the in-memory map bounded
+  if (lastMessageEmailSentAt.size > 5000) {
+    for (const [k, ts] of lastMessageEmailSentAt.entries()) {
+      if (now - ts >= MESSAGE_EMAIL_COOLDOWN_MS) lastMessageEmailSentAt.delete(k);
+    }
+  }
+
+  const key = messageEmailKey(senderId, receiverId, listingId);
+  const lastSent = lastMessageEmailSentAt.get(key);
+  if (lastSent !== undefined && now - lastSent < MESSAGE_EMAIL_COOLDOWN_MS) {
+    return false;
+  }
+
+  lastMessageEmailSentAt.set(key, now);
+  return true;
+}
 
 // Get conversations grouped by listing and other user (MUST BE BEFORE /:listingId/:otherUserId)
 messagesRouter.get(
@@ -83,7 +116,7 @@ messagesRouter.post(
     }
 
     const [receiver, listing] = await Promise.all([
-      prisma.user.findUnique({ where: { id: receiverId }, select: { id: true } }),
+      prisma.user.findUnique({ where: { id: receiverId }, select: { id: true, name: true, email: true } }),
       listingId !== null
         ? prisma.listing.findUnique({ where: { id: listingId }, select: { id: true } })
         : Promise.resolve(null),
@@ -108,6 +141,25 @@ messagesRouter.post(
     const io = req.app.get("io");
     if (io) {
       io.to("user_" + receiverId).emit("new_message", message);
+    }
+
+    const receiverChatRoom = `chat_view_${receiverId}_${listingId ?? 0}_${userId}`;
+    const isReceiverViewingChat = Boolean(io && (io.sockets.adapter.rooms.get(receiverChatRoom)?.size ?? 0) > 0);
+
+    if (isReceiverViewingChat) {
+      // Receiver is actively viewing this exact conversation; skip email and clear cooldowns
+      lastMessageEmailSentAt.delete(messageEmailKey(userId, receiverId, listingId));
+      lastMessageEmailSentAt.delete(messageEmailKey(receiverId, userId, listingId));
+    } else if (receiver.email && shouldSendMessageEmail(userId, receiverId, listingId)) {
+      void getEmailProvider()
+        .sendNewMessageNotification({
+          to: receiver.email,
+          recipientName: receiver.name,
+          senderName: message.sender.name,
+          listingTitle: message.listing?.title ?? null,
+          messagePreview: message.content,
+        })
+        .catch((err) => console.error("[EMAIL] New message notification failed:", err));
     }
 
     res.status(201).json(message);

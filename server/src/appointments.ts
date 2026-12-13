@@ -3,8 +3,35 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { getUser, requireAuth } from "./auth";
 import { AppError, asyncHandler, parsePositiveInt } from "./middleware/errorHandler";
+import { AppointmentEmailKind, getEmailProvider } from "./providers/email";
 
 export const appointmentsRouter = Router();
+
+function notifyAppointmentByEmail(params: {
+  kind: AppointmentEmailKind;
+  receiverId: number;
+  actorName: string;
+  listingTitle?: string | null;
+  date: Date;
+  note?: string;
+}) {
+  void (async () => {
+    const recipient = await prisma.user.findUnique({
+      where: { id: params.receiverId },
+      select: { name: true, email: true },
+    });
+    if (!recipient?.email) return;
+    await getEmailProvider().sendAppointmentNotification({
+      to: recipient.email,
+      recipientName: recipient.name,
+      actorName: params.actorName,
+      listingTitle: params.listingTitle || "Kiralık İlan",
+      kind: params.kind,
+      date: params.date,
+      note: params.note,
+    });
+  })().catch((err) => console.error("[EMAIL] Appointment notification failed:", err));
+}
 
 export const SLOT_DURATION_MINUTES = 60;
 const SLOT_DURATION_MS = SLOT_DURATION_MINUTES * 60 * 1000;
@@ -231,7 +258,7 @@ appointmentsRouter.post(
     const message = validateOptionalMessage(req.body?.message);
     const userId = getUser(req).id;
 
-    const { created, chatMessage, receiverId } = await prisma.$transaction(async (tx) => {
+    const { created, chatMessage, receiverId, emailKind } = await prisma.$transaction(async (tx) => {
       const listing = await tx.listing.findUnique({
         where: { id: listingId },
         select: { id: true, ownerId: true, title: true },
@@ -303,23 +330,33 @@ appointmentsRouter.post(
             },
       });
 
+      const kind: AppointmentEmailKind = isOwnerInitiated ? "OWNER_PROPOSAL" : "REQUEST";
       const chat = await tx.message.create({
         data: {
           senderId: userId,
           receiverId: targetReceiverId,
           listingId,
-          content: buildAppointmentChatContent(isOwnerInitiated ? "OWNER_PROPOSAL" : "REQUEST", when, message),
+          content: buildAppointmentChatContent(kind, when, message),
         },
         include: MESSAGE_INCLUDE,
       });
 
-      return { created: appointment, chatMessage: chat, receiverId: targetReceiverId };
+      return { created: appointment, chatMessage: chat, receiverId: targetReceiverId, emailKind: kind };
     });
 
     const io = req.app.get("io");
     if (io) {
       io.to("user_" + receiverId).emit("new_message", chatMessage);
     }
+
+    notifyAppointmentByEmail({
+      kind: emailKind,
+      receiverId,
+      actorName: chatMessage.sender.name,
+      listingTitle: chatMessage.listing?.title,
+      date: when,
+      note: message,
+    });
 
     res.status(201).json({ ...created, chatMessage });
   })
@@ -383,7 +420,7 @@ appointmentsRouter.patch(
 
     const userId = getUser(req).id;
 
-    const { updated, chatMessage, receiverId } = await prisma.$transaction(async (tx) => {
+    const { updated, chatMessage, receiverId, appointmentDate } = await prisma.$transaction(async (tx) => {
       const appointment = await tx.appointment.findUnique({
         where: { id: appointmentId },
         include: { listing: { select: { ownerId: true } } },
@@ -427,13 +464,21 @@ appointmentsRouter.patch(
         include: MESSAGE_INCLUDE,
       });
 
-      return { updated: next, chatMessage: chat, receiverId: appointment.seekerId };
+      return { updated: next, chatMessage: chat, receiverId: appointment.seekerId, appointmentDate: appointment.date };
     });
 
     const io = req.app.get("io");
     if (io) {
       io.to("user_" + receiverId).emit("new_message", chatMessage);
     }
+
+    notifyAppointmentByEmail({
+      kind: status === "APPROVED" ? "APPROVED" : "REJECTED",
+      receiverId,
+      actorName: chatMessage.sender.name,
+      listingTitle: chatMessage.listing?.title,
+      date: appointmentDate,
+    });
 
     res.json({ ok: true, appointment: updated, chatMessage });
   })
@@ -449,7 +494,7 @@ appointmentsRouter.patch(
 
     const userId = getUser(req).id;
 
-    const { updated, chatMessage, receiverId } = await prisma.$transaction(async (tx) => {
+    const { updated, chatMessage, receiverId, cancelledDate } = await prisma.$transaction(async (tx) => {
       const appointment = await tx.appointment.findUnique({
         where: { id: appointmentId },
         include: { listing: { select: { ownerId: true } } },
@@ -475,23 +520,32 @@ appointmentsRouter.patch(
       });
 
       const targetReceiverId = isOwner ? appointment.seekerId : appointment.listing.ownerId;
+      const targetDate = appointment.proposedDate ?? appointment.date;
       const chat = await tx.message.create({
         data: {
           senderId: userId,
           receiverId: targetReceiverId,
           listingId: appointment.listingId,
-          content: buildAppointmentChatContent("CANCELLED", appointment.proposedDate ?? appointment.date),
+          content: buildAppointmentChatContent("CANCELLED", targetDate),
         },
         include: MESSAGE_INCLUDE,
       });
 
-      return { updated: next, chatMessage: chat, receiverId: targetReceiverId };
+      return { updated: next, chatMessage: chat, receiverId: targetReceiverId, cancelledDate: targetDate };
     });
 
     const io = req.app.get("io");
     if (io) {
       io.to("user_" + receiverId).emit("new_message", chatMessage);
     }
+
+    notifyAppointmentByEmail({
+      kind: "CANCELLED",
+      receiverId,
+      actorName: chatMessage.sender.name,
+      listingTitle: chatMessage.listing?.title,
+      date: cancelledDate,
+    });
 
     res.json({ ok: true, appointment: updated, chatMessage });
   })
@@ -588,6 +642,15 @@ appointmentsRouter.patch(
       io.to("user_" + receiverId).emit("new_message", chatMessage);
     }
 
+    notifyAppointmentByEmail({
+      kind: "RESCHEDULE",
+      receiverId,
+      actorName: chatMessage.sender.name,
+      listingTitle: chatMessage.listing?.title,
+      date: proposedDate,
+      note,
+    });
+
     res.json({ ok: true, appointment: updated, chatMessage });
   })
 );
@@ -607,7 +670,7 @@ appointmentsRouter.patch(
 
     const userId = getUser(req).id;
 
-    const { updated, chatMessage, receiverId } = await prisma.$transaction(async (tx) => {
+    const { updated, chatMessage, receiverId, respondedDate, emailKind } = await prisma.$transaction(async (tx) => {
       const appointment = await tx.appointment.findUnique({
         where: { id: appointmentId },
         include: { listing: { select: { ownerId: true } } },
@@ -631,13 +694,14 @@ appointmentsRouter.patch(
       }
 
       const targetReceiverId = isOwner ? appointment.seekerId : appointment.listing.ownerId;
+      const targetDate = appointment.proposedDate;
 
       if (action === "ACCEPT") {
-        if (appointment.proposedDate.getTime() <= Date.now()) {
+        if (targetDate.getTime() <= Date.now()) {
           throw new AppError(400, "The proposed date has already passed", "DATE_PASSED");
         }
 
-        const conflict = await findApprovedConflict(tx, appointment.listingId, appointment.proposedDate, appointment.id);
+        const conflict = await findApprovedConflict(tx, appointment.listingId, targetDate, appointment.id);
         if (conflict) {
           throw new AppError(
             409,
@@ -649,7 +713,7 @@ appointmentsRouter.patch(
         const next = await tx.appointment.update({
           where: { id: appointmentId },
           data: {
-            date: appointment.proposedDate,
+            date: targetDate,
             proposedDate: null,
             proposedBy: null,
             status: "APPROVED",
@@ -661,12 +725,18 @@ appointmentsRouter.patch(
             senderId: userId,
             receiverId: targetReceiverId,
             listingId: appointment.listingId,
-            content: buildAppointmentChatContent("APPROVED", appointment.proposedDate),
+            content: buildAppointmentChatContent("APPROVED", targetDate),
           },
           include: MESSAGE_INCLUDE,
         });
 
-        return { updated: next, chatMessage: chat, receiverId: targetReceiverId };
+        return {
+          updated: next,
+          chatMessage: chat,
+          receiverId: targetReceiverId,
+          respondedDate: targetDate,
+          emailKind: "APPROVED" as AppointmentEmailKind,
+        };
       }
 
       const next = await tx.appointment.update({
@@ -683,18 +753,32 @@ appointmentsRouter.patch(
           senderId: userId,
           receiverId: targetReceiverId,
           listingId: appointment.listingId,
-          content: buildAppointmentChatContent("REJECTED", appointment.proposedDate),
+          content: buildAppointmentChatContent("REJECTED", targetDate),
         },
         include: MESSAGE_INCLUDE,
       });
 
-      return { updated: next, chatMessage: chat, receiverId: targetReceiverId };
+      return {
+        updated: next,
+        chatMessage: chat,
+        receiverId: targetReceiverId,
+        respondedDate: targetDate,
+        emailKind: "REJECTED" as AppointmentEmailKind,
+      };
     });
 
     const io = req.app.get("io");
     if (io) {
       io.to("user_" + receiverId).emit("new_message", chatMessage);
     }
+
+    notifyAppointmentByEmail({
+      kind: emailKind,
+      receiverId,
+      actorName: chatMessage.sender.name,
+      listingTitle: chatMessage.listing?.title,
+      date: respondedDate,
+    });
 
     res.json({ ok: true, appointment: updated, chatMessage });
   })

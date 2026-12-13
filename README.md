@@ -5,8 +5,9 @@ Modern full-stack real-estate web application built for the Adana region, suppor
 ## Architecture
 
 - **Client (`/client`)**: React 18, Vite, TypeScript, Tailwind CSS, Lucide icons, `@react-google-maps/api`, Socket.io-client.
-- **Server (`/server`)**: Express, TypeScript, Prisma ORM, PostgreSQL, Socket.io, Multer, bcryptjs, jsonwebtoken.
+- **Server (`/server`)**: Express, TypeScript, Prisma ORM, PostgreSQL, Socket.io, Multer, Nodemailer, bcryptjs, jsonwebtoken.
 - **Database**: PostgreSQL 16 Alpine containerized with persistent volume.
+- **Email (Dev/Demo)**: Mailpit (`axllent/mailpit`) local SMTP catch-all inbox on port `8025` (switchable to any production SMTP via `.env`).
 
 ```
 porer/
@@ -49,6 +50,7 @@ docker compose down
 ```
 
 Access the app at: **http://localhost:5173**
+Email inbox (Mailpit — OTP, password reset, chat & appointment notifications): **http://localhost:8025**
 
 ## Run locally (without Docker)
 Requirements: Node.js 20+, running PostgreSQL instance.

@@ -98,6 +98,19 @@ export default function ChatBox({
     };
   }, [socket, listingId, otherUserId, loadContext, onAppointmentChange]);
 
+  // Track active conversation room so the server skips redundant email notifications while this chat is open.
+  useEffect(() => {
+    if (!socket) return;
+    const payload = { listingId, otherUserId };
+    const announceActive = () => socket.emit("chat:active", payload);
+    if (socket.connected) announceActive();
+    socket.on("connect", announceActive);
+    return () => {
+      socket.off("connect", announceActive);
+      socket.emit("chat:inactive", payload);
+    };
+  }, [socket, listingId, otherUserId]);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
   }, [messages]);
