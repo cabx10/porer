@@ -9,19 +9,43 @@ datasource db {
 }
 
 model User {
-  id               Int           @id @default(autoincrement())
-  name             String
-  email            String        @unique
-  password         String
-  phone            String?
-  phoneNormalized  String?       @unique
-  emailVerifiedAt  DateTime?
-  phoneVerifiedAt  DateTime?
-  listings         Listing[]
-  appointments     Appointment[]
-  sentMessages     Message[]     @relation("SentMessages")
-  receivedMessages Message[]     @relation("ReceivedMessages")
-  passwordResets   PasswordReset[]
+  id                  Int             @id @default(autoincrement())
+  name                String
+  email               String          @unique
+  password            String
+  phone               String?
+  phoneNormalized     String?         @unique
+  emailVerifiedAt     DateTime?
+  phoneVerifiedAt     DateTime?
+  role                String          @default("USER") // USER | ADMIN
+  isPermanentlyBanned Boolean         @default(false)
+  bannedUntil         DateTime?
+  banReason           String?
+  activeBanId         Int?
+  createdAt           DateTime        @default(now())
+
+  listings            Listing[]
+  reviewedListings    Listing[]       @relation("ListingReviewer")
+  appointments        Appointment[]
+  sentMessages        Message[]       @relation("SentMessages")
+  receivedMessages    Message[]       @relation("ReceivedMessages")
+  passwordResets      PasswordReset[]
+
+  sanctionsReceived   UserSanction[]  @relation("SanctionTarget")
+  sanctionsIssued     UserSanction[]  @relation("SanctionIssuer")
+  sanctionsRevoked    UserSanction[]  @relation("SanctionRevoker")
+
+  supportTickets      SupportTicket[] @relation("TicketOwner")
+  supportMessages     SupportMessage[] @relation("TicketMessageSender")
+
+  reportsSubmitted    Report[]        @relation("ReportSubmitter")
+  reportsReceived     Report[]        @relation("ReportTarget")
+  reportsReviewed     Report[]        @relation("ReportReviewer")
+
+  auditLogs           AdminAuditLog[] @relation("AuditAdmin")
+
+  @@index([role])
+  @@index([isPermanentlyBanned, bannedUntil])
 }
 
 model PasswordReset {
@@ -78,29 +102,36 @@ model OtpRateLimitEvent {
 }
 
 model Listing {
-  id           Int           @id @default(autoincrement())
-  title        String
-  description  String
-  type         String        // HOME | OFFICE
-  price        Float
-  area         Int           // m²
-  rooms        Int
-  city         String
-  district     String?
-  neighborhood String?
-  address      String
-  lat          Float
-  lng          Float
-  photos       String[]      
-  createdAt    DateTime      @default(now())
-  ownerId      Int
-  owner        User          @relation(fields: [ownerId], references: [id])
-  appointments Appointment[]
-  messages     Message[]
+  id              Int           @id @default(autoincrement())
+  title           String
+  description     String
+  type            String        // HOME | OFFICE
+  price           Float
+  area            Int           // m²
+  rooms           Int
+  city            String
+  district        String?
+  neighborhood    String?
+  address         String
+  lat             Float
+  lng             Float
+  photos          String[]
+  status          String        @default("PENDING") // PENDING | APPROVED | REJECTED
+  rejectionReason String?
+  reviewedAt      DateTime?
+  reviewedById    Int?
+  reviewedBy      User?         @relation("ListingReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  createdAt       DateTime      @default(now())
+  ownerId         Int
+  owner           User          @relation(fields: [ownerId], references: [id])
+  appointments    Appointment[]
+  messages        Message[]
+  reports         Report[]
 
   @@index([price])
   @@index([city, district, neighborhood])
   @@index([type, area])
+  @@index([status, createdAt])
 }
 
 model Appointment {
@@ -132,4 +163,100 @@ model Message {
   receiver   User     @relation("ReceivedMessages", fields: [receiverId], references: [id])
   listingId  Int?
   listing    Listing? @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  reports    Report[]
+}
+
+model UserSanction {
+  id             Int       @id @default(autoincrement())
+  userId         Int
+  user           User      @relation("SanctionTarget", fields: [userId], references: [id], onDelete: Cascade)
+  createdById    Int
+  createdBy      User      @relation("SanctionIssuer", fields: [createdById], references: [id], onDelete: Restrict)
+  type           String    // WARNING | BAN
+  durationDays   Int?      // 1 | 3 | 5 | 7 | 30 | 90 (null for WARNING or permanent BAN)
+  isPermanent    Boolean   @default(false)
+  reason         String
+  sourceType     String    @default("MANUAL") // LISTING | MESSAGE | REPORT | MANUAL
+  sourceId       Int?
+  expiresAt      DateTime?
+  revokedAt      DateTime?
+  revokedById    Int?
+  revokedBy      User?     @relation("SanctionRevoker", fields: [revokedById], references: [id], onDelete: SetNull)
+  revokeReason   String?
+  acknowledgedAt DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([userId, type, createdAt])
+  @@index([userId, expiresAt])
+}
+
+model SupportTicket {
+  id                Int              @id @default(autoincrement())
+  userId            Int
+  user              User             @relation("TicketOwner", fields: [userId], references: [id], onDelete: Cascade)
+  subject           String
+  category          String           @default("OTHER") // LISTING | ACCOUNT | BAN_APPEAL | REPORT | TECHNICAL | OTHER
+  status            String           @default("OPEN")  // OPEN | IN_PROGRESS | ANSWERED | CLOSED
+  relatedSanctionId Int?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  messages          SupportMessage[]
+
+  @@index([userId, updatedAt])
+  @@index([status, updatedAt])
+  @@index([category, status])
+}
+
+model SupportMessage {
+  id           Int           @id @default(autoincrement())
+  ticketId     Int
+  ticket       SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  senderId     Int
+  sender       User          @relation("TicketMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  isAdminReply Boolean       @default(false)
+  content      String
+  createdAt    DateTime      @default(now())
+
+  @@index([ticketId, createdAt])
+}
+
+model Report {
+  id              Int       @id @default(autoincrement())
+  reporterId      Int
+  reporter        User      @relation("ReportSubmitter", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetType      String    // LISTING | MESSAGE
+  targetUserId    Int
+  targetUser      User      @relation("ReportTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  listingId       Int?
+  listing         Listing?  @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  messageId       Int?
+  message         Message?  @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  messageSnapshot String?
+  reason          String
+  details         String?
+  status          String    @default("OPEN") // OPEN | REVIEWING | RESOLVED | DISMISSED
+  resolutionNote  String?
+  reviewedById    Int?
+  reviewedBy      User?     @relation("ReportReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([targetUserId, status])
+}
+
+model AdminAuditLog {
+  id         Int      @id @default(autoincrement())
+  adminId    Int
+  admin      User     @relation("AuditAdmin", fields: [adminId], references: [id], onDelete: Cascade)
+  action     String
+  targetType String
+  targetId   Int?
+  summary    String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([action, createdAt])
+  @@index([adminId, createdAt])
 }

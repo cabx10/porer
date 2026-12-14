@@ -2,13 +2,19 @@ import express from "express";
 import cors from "cors";
 import http from "http";
 import { Server } from "socket.io";
+import path from "path";
 import { authRouter, verifyToken } from "./auth";
 import { listingsRouter } from "./listings";
 import { appointmentsRouter } from "./appointments";
 import { messagesRouter } from "./messages";
 import { geoRouter } from "./geo";
+import { adminRouter } from "./admin";
+import { supportRouter } from "./support";
+import { reportsRouter } from "./reports";
+import { syncConfiguredAdmins } from "./adminEmails";
+import { getActiveBanForUser } from "./sanctions";
+import { prisma } from "./db";
 import { errorHandler } from "./middleware/errorHandler";
-import path from "path";
 
 const app = express();
 const server = http.createServer(app);
@@ -25,6 +31,9 @@ app.use("/api/listings", listingsRouter);
 app.use("/api/appointments", appointmentsRouter);
 app.use("/api/messages", messagesRouter);
 app.use("/api/geo", geoRouter);
+app.use("/api/admin", adminRouter);
+app.use("/api/support", supportRouter);
+app.use("/api/reports", reportsRouter);
 
 app.use("/api", (_req, res) => {
   res.status(404).json({ error: "Endpoint not found" });
@@ -32,8 +41,8 @@ app.use("/api", (_req, res) => {
 
 app.use(errorHandler);
 
-// Verify JWT on every Socket.IO handshake and bind socket exclusively to that user's room
-io.use((socket, next) => {
+// Verify JWT and active ban status on every Socket.IO handshake and bind socket to that user's room
+io.use(async (socket, next) => {
   const authToken = typeof socket.handshake.auth?.token === "string" ? socket.handshake.auth.token : "";
   const headerAuth =
     typeof socket.handshake.headers?.authorization === "string" ? socket.handshake.headers.authorization : "";
@@ -44,8 +53,24 @@ io.use((socket, next) => {
   }
 
   try {
-    const user = verifyToken(rawToken.trim());
-    socket.data.userId = user.id;
+    const tokenUser = verifyToken(rawToken.trim());
+    const dbUser = await prisma.user.findUnique({
+      where: { id: tokenUser.id },
+      select: {
+        id: true,
+        isPermanentlyBanned: true,
+        bannedUntil: true,
+        banReason: true,
+        activeBanId: true,
+      },
+    });
+    if (!dbUser) {
+      return next(new Error("Unauthorized"));
+    }
+    if (getActiveBanForUser(dbUser)) {
+      return next(new Error("USER_BANNED"));
+    }
+    socket.data.userId = dbUser.id;
     next();
   } catch {
     next(new Error("Invalid token"));
@@ -63,4 +88,10 @@ io.on("connection", (socket) => {
 
 app.set("io", io); // To access io from routers
 
-server.listen(Number(process.env.PORT) || 4000, () => console.log("API running on :4000"));
+const PORT = Number(process.env.PORT) || 4000;
+server.listen(PORT, () => {
+  console.log(`API running on :${PORT}`);
+  syncConfiguredAdmins().catch((err) => {
+    console.error("[adminEmails] Startup sync failed:", err);
+  });
+});

@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { CalendarClock, Check, Clock, SendHorizontal, X } from "lucide-react";
+import { CalendarClock, Check, Clock, Flag, SendHorizontal, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { api } from "../api";
 import { useAuth } from "../auth";
@@ -14,6 +14,7 @@ import {
   resolveAppointmentError,
   toAppointmentErr,
 } from "../lib/appointments";
+import ReportModal from "./ReportModal";
 import { Field, Modal, Spinner, StatusBadge } from "./ui";
 
 interface AppointmentContext {
@@ -47,6 +48,8 @@ export default function ChatBox({
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  const [reportMsg, setReportMsg] = useState<Message | null>(null);
 
   const [apptContext, setApptContext] = useState<AppointmentContext | null>(null);
   const [apptModalOpen, setApptModalOpen] = useState(false);
@@ -253,7 +256,7 @@ export default function ChatBox({
             const apptMsg = isAppointmentMessage(m.content);
             const [firstLine, ...restLines] = m.content.split("\n");
             return (
-              <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+              <div key={m.id} className={`group flex items-end gap-1.5 ${mine ? "justify-end" : "justify-start"}`}>
                 <div
                   className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-sm shadow-sm ${
                     mine
@@ -277,6 +280,17 @@ export default function ChatBox({
                   )}
                   <p className={`mt-1 text-right text-[10px] ${mine ? "text-brand-100" : "text-slate-400"}`}>{formatTime(m.createdAt, t.lang)}</p>
                 </div>
+                {!mine && !apptMsg && (
+                  <button
+                    type="button"
+                    onClick={() => setReportMsg(m)}
+                    title="Mesajı bildir"
+                    aria-label="Mesajı bildir"
+                    className="rounded-lg p-1 text-slate-400 opacity-0 transition hover:bg-red-50 hover:text-red-600 group-hover:opacity-100 focus:opacity-100 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                  >
+                    <Flag size={13} />
+                  </button>
+                )}
               </div>
             );
           })
@@ -308,6 +322,14 @@ export default function ChatBox({
           {sending ? <Spinner className="h-4 w-4" /> : <SendHorizontal size={18} />}
         </button>
       </form>
+
+      <ReportModal
+        open={reportMsg !== null}
+        onClose={() => setReportMsg(null)}
+        targetType="MESSAGE"
+        messageId={reportMsg?.id}
+        previewText={reportMsg?.content}
+      />
 
       <Modal open={apptModalOpen} onClose={() => { setApptModalOpen(false); setApptErr(null); }} title={modalTitle}>
         <div className="space-y-4 p-5">

@@ -5,7 +5,7 @@ import toast from "react-hot-toast";
 import { MessageCircle, X } from "lucide-react";
 import { useAuth } from "./auth";
 import { useT } from "./i18n";
-import { Message } from "./types";
+import { BanModalPayload, Message, UserWarning } from "./types";
 
 const SocketContext = createContext<Socket | null>(null);
 
@@ -49,7 +49,7 @@ function playNotificationTone() {
 
 // One shared connection for the signed-in user; pages subscribe to its events.
 export function SocketProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, showBanModal, pushWarning } = useAuth();
   const [socket, setSocket] = useState<Socket | null>(null);
   const [unreadByConv, setUnreadByConv] = useState<Record<string, number>>({});
   const baseTitleRef = useRef<string | null>(null);
@@ -61,12 +61,26 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     if (!token) return;
     // Authenticate the WebSocket handshake with the JWT; the server binds the socket to the user's own room.
     const s = io({ auth: { token } });
+
+    s.on("account_banned", (payload: BanModalPayload) => {
+      if (payload?.ban) {
+        showBanModal(payload);
+      }
+      s.disconnect();
+    });
+
+    s.on("account_warning", (warning: UserWarning) => {
+      if (warning?.id) {
+        pushWarning(warning);
+      }
+    });
+
     setSocket(s);
     return () => {
       s.disconnect();
       setSocket(null);
     };
-  }, [user?.id]);
+  }, [user?.id, showBanModal, pushWarning]);
 
   const markConvRead = useCallback((listingId: number, otherUserId: number) => {
     const key = convKey(listingId, otherUserId);

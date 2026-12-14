@@ -1,6 +1,6 @@
 # Adana Ev & İşyeri Kiralama Platformu
 
-Modern full-stack real-estate web application built for the Adana region, supporting both residential and commercial listings with bilingual UI (Turkish / English), interactive Google Maps exploration, and direct chat/appointment scheduling between landlords and tenants.
+Modern full-stack real-estate web application built for the Adana region, supporting both residential and commercial listings with bilingual UI (Turkish / English), interactive Google Maps exploration, direct chat/appointment scheduling between landlords and tenants, and a full Admin Moderation & Support Panel.
 
 ## Architecture
 
@@ -12,13 +12,21 @@ Modern full-stack real-estate web application built for the Adana region, suppor
 porer/
 ├── client/              # React + Vite frontend
 │   ├── src/
-│   │   ├── components/  # MapView, PhotoGallery, ChatBox, etc.
-│   │   ├── pages/       # Home, Search, ListingDetail, Dashboard, Auth
+│   │   ├── components/  # MapView, PhotoGallery, ChatBox, SanctionModals, ReportModal
+│   │   ├── pages/       # Home, Search, ListingDetail, Dashboard, Support, Auth
+│   │   ├── pages/admin/ # Isolated Admin Panel (Login, Overview, Listings, Users, Reports, Tickets, Admins, AuditLogs)
+│   │   ├── adminApi.ts  # Separate admin_token API client
+│   │   ├── adminAuth.tsx
 │   │   └── i18n.tsx     # Full Turkish / English dictionary
 ├── server/              # Express backend
 │   ├── src/
-│   │   ├── auth.ts      # Register, login, JWT middleware
-│   │   ├── listings.ts  # Filtered/paginated listings CRUD
+│   │   ├── admin.ts     # Admin panel APIs (moderation, bans, tickets, reports, audit logs, admin roles)
+│   │   ├── adminEmails.ts.example # Template for local gitignored adminEmails.ts
+│   │   ├── auth.ts      # Register, login, JWT middleware, warning endpoints
+│   │   ├── sanctions.ts # Active ban helpers, appeal JWTs, audit logging
+│   │   ├── listings.ts  # Filtered/paginated listings CRUD + moderation status
+│   │   ├── support.ts   # User support tickets + banned user appeal endpoints
+│   │   ├── reports.ts   # Listing & message reporting
 │   │   ├── appointments.ts
 │   │   └── messages.ts
 │   └── prisma/
@@ -32,9 +40,10 @@ porer/
 ### 1. First-time setup (only once)
 ```bash
 cp .env.example .env                    # creates .env template (only once!)
+cp server/src/adminEmails.ts.example server/src/adminEmails.ts # local admin email config (gitignored)
 # Open .env and set your GOOGLE_MAPS_KEY
 docker compose up --build               # builds images and starts services
-docker compose exec api npx prisma db seed # populates demo listings and users
+docker compose exec api npx prisma db seed # populates sample listings and accounts
 ```
 
 ### 2. Normal / Daily run
@@ -50,12 +59,29 @@ docker compose down
 
 Access the app at: **http://localhost:5173**
 
+## Admin Panel & Moderation
+
+- **Admin Login URL**: **http://localhost:5173/admin/login**
+- **Isolated Dual Session**: Admin authentication uses its own `localStorage` keys (`admin_token` / `admin_user`) and JWT scope (`admin`). You can browse the main site as a normal user in one tab and operate the admin panel in another tab simultaneously without session conflicts.
+- **Granting Admin Access via Code (`server/src/adminEmails.ts`)**:
+  - Copy `server/src/adminEmails.ts.example` to `server/src/adminEmails.ts` (this file is gitignored so admin emails stay private).
+  - Add any email address to `CONFIG_ADMIN_EMAILS` and save the file. `tsx watch` automatically restarts the API server and promotes matching accounts to `ADMIN` (and assigns `ADMIN` immediately if they register later).
+- **Granting/Revoking Admin Access via Panel**:
+  - Navigate to `/admin/admins` to view all admins (code-file vs panel-granted), grant admin role by email, or revoke panel-granted admins.
+- **Core Admin Features**:
+  - **Listing Moderation (`/admin/listings`)**: New and edited listings enter `PENDING` status and only become public after admin approval (`APPROVED`). Rejected listings display the rejection reason to the owner.
+  - **User Warnings & Bans (`/admin/users`)**: Issue real-time warnings (`WARNING`) or bans (`1, 3, 5, 7, 30, 90` days or Permanent) with mandatory reasons. Banned users are immediately disconnected, blocked from logging in with a detailed ban popup, and their listings stay hidden until the ban expires or is lifted.
+  - **Support Tickets & Ban Appeals (`/support`, `/admin/tickets`)**: Signed-in users can open support tickets, and banned users can submit & track ban appeals directly from the ban popup.
+  - **Reports (`/admin/reports`)**: Users can report listings or chat messages for admin review with quick sanction actions.
+  - **Audit Log (`/admin/audit-logs`)**: Records every admin moderation, sanction, ticket, and role change.
+
 ## Run locally (without Docker)
 Requirements: Node.js 20+, running PostgreSQL instance.
 ```bash
 cd server && cp .env.example .env       # set DATABASE_URL, JWT_SECRET (only once!)
+cp src/adminEmails.ts.example src/adminEmails.ts
 npm install
-npx prisma migrate dev
+npx prisma migrate deploy
 npx prisma db seed
 npm run dev                             # http://localhost:4000
 
@@ -70,6 +96,4 @@ Enable "Maps JavaScript API" in Google Cloud Console for your key.
 - Property location on map → `client/src/components/MapView.tsx`
 - Appointment request management → `server/src/appointments.ts` + `client/src/pages/Dashboard.tsx`
 - Unified user account: any user can both list properties for rent and request viewing appointments to rent properties (JWT authentication)
-
-## Next step: Kubernetes
-Once comfortable with Docker Compose, the natural next step is converting these three services (db, api, client) into Kubernetes Deployments + Services, with a ConfigMap/Secret for env vars.
+- Admin moderation, user sanctions, support tickets & ban appeals, reports, audit logs, and admin role management → `server/src/admin.ts`, `server/src/support.ts`, `server/src/reports.ts`, `client/src/pages/admin/*`

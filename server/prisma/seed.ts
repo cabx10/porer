@@ -1,6 +1,6 @@
-// Demo data: demo owner accounts and sample home/commercial listings across Adana.
+// Demo data: demo owner accounts, demo admin account, and sample home/commercial listings across Adana.
 // Run with: docker compose exec api npx prisma db seed
-// Safe to run again: it first removes the demo accounts and everything they own.
+// Safe to run again: it first removes the demo owner accounts and everything they own, and upserts the demo admin.
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import fs from "fs";
@@ -11,6 +11,9 @@ const prisma = new PrismaClient();
 
 // Demo-only credentials, documented in the README. Never use them for real accounts.
 const DEMO_PASSWORD = "demo1234";
+const DEMO_ADMIN_EMAIL = "admin@example.com";
+const DEMO_ADMIN_PASSWORD = process.env.DEMO_ADMIN_PASSWORD || "admin1234";
+
 const OWNERS = [
   { key: "office", name: "Demo Emlak Ofisi", email: "demo.emlak@example.com", phone: "05550000001" },
   { key: "person", name: "Ayşe Yılmaz (Demo)", email: "demo.ayse@example.com", phone: "05550000002" },
@@ -217,6 +220,42 @@ const LISTINGS: SeedListing[] = [
   },
 ];
 
+// Sample listings waiting in the Admin Panel moderation queue
+const PENDING_SAMPLE_LISTINGS: SeedListing[] = [
+  {
+    owner: "owner1",
+    type: "HOME",
+    title: "Güzelyalı'da göl manzaralı yeni 2+1 daire (Onay Bekliyor)",
+    description:
+      "Admin onay akışını test etmek için oluşturulmuş örnek ilan.\n\nGeniş balkon, ankastre mutfak, kapalı otopark.\nAdmin panelinden onaylandığında aramada görünür hale gelir.",
+    price: 26500,
+    area: 115,
+    rooms: 2,
+    district: "Çukurova",
+    neighborhood: "Güzelyalı Mahallesi",
+    address: "Turgut Özal Blv. civarı",
+    lat: 37.0472,
+    lng: 35.2912,
+    photos: ["guzelyali-salon", "guzelyali-mutfak"],
+  },
+  {
+    owner: "owner2",
+    type: "OFFICE",
+    title: "Reşatbey'de modern 90 m² avukatlık/danışmanlık ofisi (Onay Bekliyor)",
+    description:
+      "Admin onay akışını test etmek için oluşturulmuş örnek işyeri ilanı.\n\nAdliye ve merkeze yürüme mesafesinde, 3 oda, klimalı.",
+    price: 29000,
+    area: 90,
+    rooms: 3,
+    district: "Seyhan",
+    neighborhood: "Reşatbey Mahallesi",
+    address: "Atatürk Cad. yakını",
+    lat: 36.9994,
+    lng: 35.3264,
+    photos: ["cemalpasa-ofis"],
+  },
+];
+
 const imagesDir = path.join(__dirname, "seed-images");
 const uploadsDir = path.join(process.cwd(), "uploads");
 
@@ -231,25 +270,61 @@ async function main() {
   fs.mkdirSync(uploadsDir, { recursive: true });
   const emails = OWNERS.map((o) => o.email);
 
+  // Upsert demo admin account so admin panel is ready immediately
+  const adminPasswordHash = await bcrypt.hash(DEMO_ADMIN_PASSWORD, 10);
+  const demoAdmin = await prisma.user.upsert({
+    where: { email: DEMO_ADMIN_EMAIL },
+    update: {
+      role: "ADMIN",
+      isPermanentlyBanned: false,
+      bannedUntil: null,
+      banReason: null,
+    },
+    create: {
+      name: "Platform Admin (Demo)",
+      email: DEMO_ADMIN_EMAIL,
+      phone: "05550000099",
+      phoneNormalized: "+905550000099",
+      password: adminPasswordHash,
+      role: "ADMIN",
+      emailVerifiedAt: new Date(),
+      phoneVerifiedAt: new Date(),
+    },
+  });
+
   // Remove an earlier demo seed (and its photo files) before inserting again.
   const old = await prisma.listing.findMany({ where: { owner: { email: { in: emails } } }, select: { photos: true } });
   old.flatMap((l) => l.photos).forEach((p) => fs.rmSync(path.join(process.cwd(), p), { force: true }));
   const oldUsers = await prisma.user.findMany({ where: { email: { in: emails } }, select: { id: true } });
   const ids = oldUsers.map((u) => u.id);
-  await prisma.message.deleteMany({ where: { OR: [{ senderId: { in: ids } }, { receiverId: { in: ids } }] } });
-  await prisma.appointment.deleteMany({ where: { OR: [{ seekerId: { in: ids } }, { listing: { ownerId: { in: ids } } }] } });
-  await prisma.listing.deleteMany({ where: { ownerId: { in: ids } } });
-  await prisma.user.deleteMany({ where: { id: { in: ids } } });
+  if (ids.length > 0) {
+    await prisma.report.deleteMany({ where: { OR: [{ reporterId: { in: ids } }, { targetUserId: { in: ids } }] } });
+    await prisma.supportTicket.deleteMany({ where: { userId: { in: ids } } });
+    await prisma.userSanction.deleteMany({ where: { userId: { in: ids } } });
+    await prisma.message.deleteMany({ where: { OR: [{ senderId: { in: ids } }, { receiverId: { in: ids } }] } });
+    await prisma.appointment.deleteMany({ where: { OR: [{ seekerId: { in: ids } }, { listing: { ownerId: { in: ids } } }] } });
+    await prisma.listing.deleteMany({ where: { ownerId: { in: ids } } });
+    await prisma.user.deleteMany({ where: { id: { in: ids } } });
+  }
 
   const password = await bcrypt.hash(DEMO_PASSWORD, 10);
   const ownerIds = {} as Record<OwnerKey, number>;
   for (const o of OWNERS) {
-    const user = await prisma.user.create({ data: { name: o.name, email: o.email, phone: o.phone, password } });
+    const user = await prisma.user.create({
+      data: {
+        name: o.name,
+        email: o.email,
+        phone: o.phone,
+        password,
+        role: "USER",
+      },
+    });
     ownerIds[o.key] = user.id;
   }
 
   // Spread creation dates over the last weeks so "latest listings" has an order.
   const now = Date.now();
+  const approvedAt = new Date();
   // Residential listings come first so they appear as the newest on the home page.
   const all = [...TURKISH_HOMES, ...LISTINGS];
   for (const [i, l] of all.entries()) {
@@ -269,12 +344,40 @@ async function main() {
         lng: l.lng,
         photos: l.photos.map(storePhoto),
         ownerId: ownerIds[l.owner],
+        status: "APPROVED",
+        reviewedAt: approvedAt,
+        reviewedById: demoAdmin.id,
         createdAt: new Date(now - (i + 1) * 20 * 60 * 60 * 1000),
       },
     });
   }
 
-  console.log(`Seeded ${OWNERS.length} demo owners and ${all.length} listings (password: ${DEMO_PASSWORD}).`);
+  for (const [i, l] of PENDING_SAMPLE_LISTINGS.entries()) {
+    await prisma.listing.create({
+      data: {
+        title: l.title,
+        description: l.description,
+        type: l.type,
+        price: l.price,
+        area: l.area,
+        rooms: l.rooms,
+        city: "Adana",
+        district: l.district,
+        neighborhood: l.neighborhood,
+        address: l.address,
+        lat: l.lat,
+        lng: l.lng,
+        photos: l.photos.map(storePhoto),
+        ownerId: ownerIds[l.owner],
+        status: "PENDING",
+        createdAt: new Date(now - (i + 1) * 60 * 60 * 1000),
+      },
+    });
+  }
+
+  console.log(
+    `Seeded demo admin (${DEMO_ADMIN_EMAIL} / ${DEMO_ADMIN_PASSWORD}), ${OWNERS.length} demo owners, ${all.length} approved listings, and ${PENDING_SAMPLE_LISTINGS.length} pending listings.`
+  );
 }
 
 main()
