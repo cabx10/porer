@@ -7,6 +7,7 @@ import { ActiveBanInfo, ListingModerationStatus } from "../../types";
 import { formatDateTime, formatPrice } from "../../i18n";
 import { Field, Modal, PageLoader, Spinner } from "../../components/ui";
 import SanctionActionModal, { SanctionTarget } from "./SanctionActionModal";
+import AdminPagination from "./AdminPagination";
 
 interface AdminListingItem {
   id: number;
@@ -48,6 +49,7 @@ export default function AdminListings() {
   const [params, setParams] = useSearchParams();
   const status = (params.get("status") || "PENDING").toUpperCase();
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [data, setData] = useState<ListingsResponse | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
@@ -57,16 +59,20 @@ export default function AdminListings() {
   const [sanctionTarget, setSanctionTarget] = useState<SanctionTarget | null>(null);
 
   const load = useCallback(() => {
-    const q = new URLSearchParams({ status, limit: "30" });
+    const q = new URLSearchParams({ status, limit: "30", page: String(page) });
     if (search.trim()) q.set("search", search.trim());
     adminApi<ListingsResponse>(`/listings?${q.toString()}`)
-      .then(setData)
+      .then((res) => {
+        setData(res);
+        // An action can empty the last page: step back to the new last page.
+        if (page > res.pages) setPage(res.pages);
+      })
       .catch((e) => toast.error((e as Error).message));
-  }, [status, search]);
+  }, [status, search, page]);
 
   useEffect(() => {
     load();
-  }, [status]);
+  }, [status, page]);
 
   const notifySidebar = () => window.dispatchEvent(new Event("admin:refresh-counts"));
 
@@ -149,7 +155,8 @@ export default function AdminListings() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            load();
+            if (page === 1) load();
+            else setPage(1);
           }}
           className="flex gap-2"
         >
@@ -173,7 +180,10 @@ export default function AdminListings() {
           <button
             key={tb.id}
             type="button"
-            onClick={() => setParams({ status: tb.id })}
+            onClick={() => {
+              setParams({ status: tb.id });
+              setPage(1);
+            }}
             className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
               status === tb.id
                 ? "bg-brand-600 text-white shadow-sm"
@@ -308,6 +318,8 @@ export default function AdminListings() {
           ))}
         </div>
       )}
+
+      <AdminPagination page={page} pages={data.pages} total={data.total} onChange={setPage} />
 
       {/* Preview Modal */}
       <Modal

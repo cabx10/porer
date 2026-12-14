@@ -6,6 +6,7 @@ import { adminApi } from "../../adminApi";
 import { ActiveBanInfo, ListingModerationStatus } from "../../types";
 import { formatDateTime, formatPrice } from "../../i18n";
 import { Modal, PageLoader, Spinner } from "../../components/ui";
+import AdminPagination from "./AdminPagination";
 import SanctionActionModal, { SanctionTarget } from "./SanctionActionModal";
 
 interface AdminUserRow {
@@ -76,6 +77,7 @@ export default function AdminUsers() {
   const [params, setParams] = useSearchParams();
   const filter = (params.get("filter") || "ALL").toUpperCase();
   const [search, setSearch] = useState(params.get("search") || "");
+  const [page, setPage] = useState(1);
   const [data, setData] = useState<UsersResponse | null>(null);
 
   const [detailId, setDetailId] = useState<number | null>(
@@ -87,16 +89,20 @@ export default function AdminUsers() {
   const [sanctionTarget, setSanctionTarget] = useState<SanctionTarget | null>(null);
 
   const load = useCallback(() => {
-    const q = new URLSearchParams({ filter, limit: "40" });
+    const q = new URLSearchParams({ filter, limit: "40", page: String(page) });
     if (search.trim()) q.set("search", search.trim());
     adminApi<UsersResponse>(`/users?${q.toString()}`)
-      .then(setData)
+      .then((res) => {
+        setData(res);
+        // An action can empty the last page: step back to the new last page.
+        if (page > res.pages) setPage(res.pages);
+      })
       .catch((e) => toast.error((e as Error).message));
-  }, [filter, search]);
+  }, [filter, search, page]);
 
   useEffect(() => {
     load();
-  }, [filter]);
+  }, [filter, page]);
 
   const loadDetail = useCallback((id: number) => {
     setLoadingDetail(true);
@@ -156,7 +162,8 @@ export default function AdminUsers() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            load();
+            if (page === 1) load();
+            else setPage(1);
           }}
           className="flex gap-2"
         >
@@ -180,7 +187,10 @@ export default function AdminUsers() {
           <button
             key={f.id}
             type="button"
-            onClick={() => setParams({ filter: f.id })}
+            onClick={() => {
+              setParams({ filter: f.id });
+              setPage(1);
+            }}
             className={`rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
               filter === f.id
                 ? "bg-brand-600 text-white shadow-sm"
@@ -292,6 +302,8 @@ export default function AdminUsers() {
           </table>
         </div>
       </div>
+
+      <AdminPagination page={page} pages={data.pages} total={data.total} onChange={setPage} />
 
       {/* User Detail Inspector Modal */}
       <Modal
