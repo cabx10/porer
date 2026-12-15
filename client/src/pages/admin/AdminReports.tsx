@@ -5,26 +5,34 @@ import { adminApi } from "../../adminApi";
 import { AdminReportItem, ReportStatus } from "../../types";
 import { formatDateTime } from "../../i18n";
 import { PageLoader } from "../../components/ui";
+import AdminPagination from "./AdminPagination";
 import SanctionActionModal, { SanctionTarget } from "./SanctionActionModal";
 
 interface ReportsResponse {
   items: AdminReportItem[];
   total: number;
+  page: number;
+  pages: number;
   counts: { open: number; reviewing: number; closed: number };
 }
 
 export default function AdminReports() {
   const [status, setStatus] = useState<string>("OPEN");
   const [targetType, setTargetType] = useState<string>("ALL");
+  const [page, setPage] = useState(1);
   const [data, setData] = useState<ReportsResponse | null>(null);
   const [sanctionTarget, setSanctionTarget] = useState<SanctionTarget | null>(null);
 
   const load = useCallback(() => {
-    const q = new URLSearchParams({ status, targetType, limit: "40" });
+    const q = new URLSearchParams({ status, targetType, limit: "40", page: String(page) });
     adminApi<ReportsResponse>(`/reports?${q.toString()}`)
-      .then(setData)
+      .then((res) => {
+        setData(res);
+        // An action can empty the last page: step back to the new last page.
+        if (page > res.pages) setPage(res.pages);
+      })
       .catch((e) => toast.error((e as Error).message));
-  }, [status, targetType]);
+  }, [status, targetType, page]);
 
   useEffect(() => {
     load();
@@ -90,7 +98,10 @@ export default function AdminReports() {
             <button
               key={tb.id}
               type="button"
-              onClick={() => setStatus(tb.id)}
+              onClick={() => {
+                setStatus(tb.id);
+                setPage(1);
+              }}
               className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
                 status === tb.id
                   ? "bg-brand-600 text-white"
@@ -110,7 +121,10 @@ export default function AdminReports() {
         <select
           className="input w-44"
           value={targetType}
-          onChange={(e) => setTargetType(e.target.value)}
+          onChange={(e) => {
+            setTargetType(e.target.value);
+            setPage(1);
+          }}
         >
           <option value="ALL">Tüm Türler</option>
           <option value="LISTING">İlan Şikayetleri</option>
@@ -222,6 +236,8 @@ export default function AdminReports() {
           ))}
         </div>
       )}
+
+      <AdminPagination page={page} pages={data.pages} total={data.total} onChange={setPage} />
 
       <SanctionActionModal
         target={sanctionTarget}

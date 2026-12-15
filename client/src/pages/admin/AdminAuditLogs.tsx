@@ -5,6 +5,7 @@ import { adminApi } from "../../adminApi";
 import { AdminAuditLogItem } from "../../types";
 import { formatDateTime } from "../../i18n";
 import { PageLoader } from "../../components/ui";
+import AdminPagination from "./AdminPagination";
 
 const ACTION_OPTIONS = [
   { value: "ALL", label: "Tüm İşlemler" },
@@ -31,19 +32,20 @@ interface AuditResponse {
 export default function AdminAuditLogs() {
   const [action, setAction] = useState("ALL");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [data, setData] = useState<AuditResponse | null>(null);
 
   const load = useCallback(() => {
-    const q = new URLSearchParams({ action, limit: "50" });
+    const q = new URLSearchParams({ action, limit: "50", page: String(page) });
     if (search.trim()) q.set("search", search.trim());
     adminApi<AuditResponse>(`/audit-logs?${q.toString()}`)
       .then(setData)
       .catch((e) => toast.error((e as Error).message));
-  }, [action, search]);
+  }, [action, search, page]);
 
   useEffect(() => {
     load();
-  }, [action]);
+  }, [action, page]);
 
   if (!data) return <PageLoader />;
 
@@ -62,11 +64,15 @@ export default function AdminAuditLogs() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            load();
+            if (page === 1) load();
+            else setPage(1);
           }}
           className="flex flex-wrap gap-2"
         >
-          <select className="input w-48" value={action} onChange={(e) => setAction(e.target.value)}>
+          <select className="input w-48" value={action} onChange={(e) => {
+              setAction(e.target.value);
+              setPage(1);
+            }}>
             {ACTION_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
@@ -113,6 +119,8 @@ export default function AdminAuditLogs() {
           </div>
         )}
       </div>
+
+      <AdminPagination page={page} pages={data.pages} total={data.total} onChange={setPage} />
     </div>
   );
 }

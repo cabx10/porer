@@ -5,6 +5,7 @@ import { adminApi } from "../../adminApi";
 import { SupportTicketSummary, TicketCategory, TicketStatus } from "../../types";
 import { formatDateTime } from "../../i18n";
 import { PageLoader, Spinner } from "../../components/ui";
+import AdminPagination from "./AdminPagination";
 
 const CATEGORY_LABELS: Record<TicketCategory, string> = {
   LISTING: "İlan",
@@ -37,12 +38,15 @@ const STATUS_STYLE: Record<TicketStatus, { label: string; cls: string }> = {
 interface TicketsResponse {
   items: SupportTicketSummary[];
   total: number;
+  page: number;
+  pages: number;
   counts: { open: number; answered: number; closed: number; banAppeals: number };
 }
 
 export default function AdminTickets() {
   const [statusFilter, setStatusFilter] = useState("ACTIVE");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [page, setPage] = useState(1);
   const [data, setData] = useState<TicketsResponse | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [detail, setDetail] = useState<SupportTicketSummary | null>(null);
@@ -53,10 +57,12 @@ export default function AdminTickets() {
   const [unbanBusy, setUnbanBusy] = useState(false);
 
   const loadList = useCallback(() => {
-    const q = new URLSearchParams({ status: statusFilter, category: categoryFilter, limit: "40" });
+    const q = new URLSearchParams({ status: statusFilter, category: categoryFilter, limit: "40", page: String(page) });
     adminApi<TicketsResponse>(`/tickets?${q.toString()}`)
       .then((res) => {
         setData(res);
+        // An action can empty the last page: step back to the new last page.
+        if (page > res.pages) setPage(res.pages);
         if (res.items.length > 0 && !res.items.some((x) => x.id === selectedId)) {
           setSelectedId(res.items[0].id);
         } else if (res.items.length === 0) {
@@ -65,11 +71,11 @@ export default function AdminTickets() {
         }
       })
       .catch((e) => toast.error((e as Error).message));
-  }, [statusFilter, categoryFilter, selectedId]);
+  }, [statusFilter, categoryFilter, selectedId, page]);
 
   useEffect(() => {
     loadList();
-  }, [statusFilter, categoryFilter]);
+  }, [statusFilter, categoryFilter, page]);
 
   const loadDetail = useCallback((id: number) => {
     setLoadingDetail(true);
@@ -168,7 +174,10 @@ export default function AdminTickets() {
             <button
               key={tb.id}
               type="button"
-              onClick={() => setStatusFilter(tb.id)}
+              onClick={() => {
+                setStatusFilter(tb.id);
+                setPage(1);
+              }}
               className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
                 statusFilter === tb.id
                   ? "bg-brand-600 text-white"
@@ -192,6 +201,7 @@ export default function AdminTickets() {
               onClick={() => {
                 setCategoryFilter("BAN_APPEAL");
                 setStatusFilter("ACTIVE");
+                setPage(1);
               }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-red-50 px-3 py-2 text-xs font-bold text-red-700 ring-1 ring-red-200 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 dark:ring-red-900"
             >
@@ -201,7 +211,10 @@ export default function AdminTickets() {
           <select
             className="input w-44"
             value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
+            onChange={(e) => {
+              setCategoryFilter(e.target.value);
+              setPage(1);
+            }}
           >
             <option value="ALL">Tüm Kategoriler</option>
             <option value="BAN_APPEAL">Ban İtirazları</option>
@@ -365,6 +378,8 @@ export default function AdminTickets() {
           )}
         </section>
       </div>
+
+      <AdminPagination page={page} pages={data.pages} total={data.total} onChange={setPage} />
     </div>
   );
 }
