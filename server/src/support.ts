@@ -1,7 +1,7 @@
 import { Router, Request } from "express";
 import { prisma } from "./db";
 import { getUser, requireAuth } from "./auth";
-import { getActiveBanForUser, verifyBanAppealToken } from "./sanctions";
+import { getActiveBanForUser, notifyAdminsByEmail, verifyBanAppealToken } from "./sanctions";
 import { AppError, asyncHandler, parsePositiveInt } from "./middleware/errorHandler";
 
 export const supportRouter = Router();
@@ -88,6 +88,7 @@ supportRouter.post(
       where: { id: userId },
       select: {
         id: true,
+        name: true,
         isPermanentlyBanned: true,
         bannedUntil: true,
         banReason: true,
@@ -131,6 +132,15 @@ supportRouter.post(
           },
         },
       });
+      notifyAdminsByEmail({
+        kind: "BAN_APPEAL",
+        actorName: user.name,
+        subjectLine: `Ban İtirazına Yeni Mesaj (#${updated.id})`,
+        summary: `"${updated.subject}" başlıklı ban itirazına yeni mesaj eklendi.`,
+        detail: content,
+        adminPath: "/admin/tickets",
+        excludeUserId: userId,
+      });
       return res.status(200).json(updated);
     }
 
@@ -156,6 +166,16 @@ supportRouter.post(
           include: { sender: { select: { id: true, name: true } } },
         },
       },
+    });
+
+    notifyAdminsByEmail({
+      kind: "BAN_APPEAL",
+      actorName: user.name,
+      subjectLine: `Yeni Ban İtirazı (#${created.id})`,
+      summary: `"${created.subject}" başlıklı yeni bir ban itirazı gönderildi.`,
+      detail: content,
+      adminPath: "/admin/tickets",
+      excludeUserId: userId,
     });
 
     res.status(201).json(created);
@@ -238,6 +258,16 @@ supportRouter.post(
       },
     });
 
+    notifyAdminsByEmail({
+      kind: "NEW_TICKET",
+      actorName: ticket.messages[0]?.sender?.name || "Kullanıcı",
+      subjectLine: `Yeni Destek Talebi (#${ticket.id}) — ${ticket.subject}`,
+      summary: `${ticket.category} kategorisinde yeni bir destek talebi açıldı.`,
+      detail: content,
+      adminPath: "/admin/tickets",
+      excludeUserId: userId,
+    });
+
     res.status(201).json(ticket);
   })
 );
@@ -303,6 +333,16 @@ supportRouter.post(
         data: { status: "OPEN" },
       }),
     ]);
+
+    notifyAdminsByEmail({
+      kind: ticket.category === "BAN_APPEAL" ? "BAN_APPEAL" : "NEW_TICKET",
+      actorName: message.sender.name,
+      subjectLine: `Destek Talebine Yeni Yanıt (#${ticket.id}) — ${ticket.subject}`,
+      summary: `"${ticket.subject}" başlıklı destek talebine kullanıcı tarafından yeni yanıt eklendi.`,
+      detail: content,
+      adminPath: "/admin/tickets",
+      excludeUserId: userId,
+    });
 
     res.status(201).json(message);
   })

@@ -33,10 +33,65 @@ export interface AppointmentEmailPayload {
   note?: string;
 }
 
+export type ListingModerationEmailAction = "APPROVED" | "REJECTED" | "DELETED";
+
+export interface ListingModerationEmailPayload {
+  to: string;
+  recipientName: string;
+  listingId: number;
+  listingTitle: string;
+  action: ListingModerationEmailAction;
+  reason?: string;
+}
+
+export type SanctionEmailAction = "WARNING" | "BAN" | "UNBAN";
+
+export interface SanctionEmailPayload {
+  to: string;
+  recipientName: string;
+  action: SanctionEmailAction;
+  reason?: string;
+  isPermanent?: boolean;
+  durationDays?: number | null;
+  expiresAt?: Date | null;
+}
+
+export interface TicketReplyEmailPayload {
+  to: string;
+  recipientName: string;
+  ticketId: number;
+  subject: string;
+  category: string;
+  replyPreview: string;
+  status: string;
+}
+
+export type AdminAlertKind =
+  | "LISTING_PENDING"
+  | "LISTING_EDITED_PENDING"
+  | "NEW_REPORT"
+  | "NEW_TICKET"
+  | "BAN_APPEAL";
+
+export interface AdminAlertEmailPayload {
+  to: string;
+  adminName: string;
+  kind: AdminAlertKind;
+  actorName: string;
+  subjectLine: string;
+  summary: string;
+  detail?: string;
+  adminPath: string;
+}
+
 export interface EmailProvider {
   sendOtp(payload: EmailOtpPayload): Promise<void>;
   sendNewMessageNotification(payload: NewMessageEmailPayload): Promise<void>;
   sendAppointmentNotification(payload: AppointmentEmailPayload): Promise<void>;
+  sendListingModerationNotification(payload: ListingModerationEmailPayload): Promise<void>;
+  sendSanctionNotification(payload: SanctionEmailPayload): Promise<void>;
+  sendTicketReplyNotification(payload: TicketReplyEmailPayload): Promise<void>;
+  sendAdminAlertNotification(payload: AdminAlertEmailPayload): Promise<void>;
 }
 
 const CLIENT_URL = (process.env.CLIENT_URL || "http://localhost:5173").replace(/\/+$/, "");
@@ -268,6 +323,270 @@ function buildAppointmentEmail(payload: AppointmentEmailPayload) {
   return { subject, text: textLines.join("\n"), html };
 }
 
+function buildListingModerationEmail(payload: ListingModerationEmailPayload) {
+  const cfg: Record<
+    ListingModerationEmailAction,
+    { badge: string; bg: string; color: string; subject: string; title: string; intro: string; ctaLabel: string; ctaPath: string }
+  > = {
+    APPROVED: {
+      badge: "İlan Onaylandı",
+      bg: "#d1fae5",
+      color: "#065f46",
+      subject: `İlanınız Yayında — ${payload.listingTitle}`,
+      title: "İlanınız onaylandı ve yayına alındı",
+      intro: "İlanınız moderasyon incelemesinden geçti ve artık tüm ziyaretçiler tarafından görüntülenebilir.",
+      ctaLabel: "İlanı Görüntüle",
+      ctaPath: `/listings/${payload.listingId}`,
+    },
+    REJECTED: {
+      badge: "İlan Reddedildi",
+      bg: "#fee2e2",
+      color: "#991b1b",
+      subject: `İlanınız Reddedildi — ${payload.listingTitle}`,
+      title: "İlanınız moderasyon incelemesinde reddedildi",
+      intro: "İlanınızı aşağıdaki red sebebine göre düzenleyip tekrar onaya gönderebilirsiniz.",
+      ctaLabel: "Panelime Git",
+      ctaPath: "/dashboard",
+    },
+    DELETED: {
+      badge: "İlan Kaldırıldı",
+      bg: "#f1f5f9",
+      color: "#475569",
+      subject: `İlanınız Kaldırıldı — ${payload.listingTitle}`,
+      title: "İlanınız yönetim tarafından kaldırıldı",
+      intro: "İlanınız platform kuralları kapsamında yayından kalıcı olarak kaldırılmıştır.",
+      ctaLabel: "Panelime Git",
+      ctaPath: "/dashboard",
+    },
+  };
+
+  const meta = cfg[payload.action];
+  const textLines = [
+    `Merhaba ${payload.recipientName},`,
+    "",
+    meta.title,
+    `İlan: #${payload.listingId} ${payload.listingTitle}`,
+  ];
+  if (payload.reason) textLines.push(`Sebep: ${payload.reason}`);
+  textLines.push("", meta.intro, `${CLIENT_URL}${meta.ctaPath}`);
+
+  const reasonHtml = payload.reason
+    ? `<p style="margin:10px 0 0;padding-top:10px;border-top:1px solid #e2e8f0;font-size:13px;color:#991b1b;"><strong>Sebep:</strong> ${escapeHtml(payload.reason)}</p>`
+    : "";
+
+  const html = wrapHtmlLayout({
+    badgeText: meta.badge,
+    badgeBg: meta.bg,
+    badgeColor: meta.color,
+    title: meta.title,
+    bodyHtml: `
+      <p style="margin:0 0 12px;">Merhaba <strong>${escapeHtml(payload.recipientName)}</strong>,</p>
+      <div style="margin:14px 0;padding:14px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
+        <p style="margin:0;font-size:14px;color:#0f172a;"><strong>İlan:</strong> #${payload.listingId} — ${escapeHtml(payload.listingTitle)}</p>
+        ${reasonHtml}
+      </div>
+      <p style="margin:0;font-size:13px;color:#64748b;">${escapeHtml(meta.intro)}</p>
+    `,
+    ctaLabel: meta.ctaLabel,
+    ctaHref: `${CLIENT_URL}${meta.ctaPath}`,
+  });
+
+  return { subject: meta.subject, text: textLines.join("\n"), html };
+}
+
+function buildSanctionEmail(payload: SanctionEmailPayload) {
+  if (payload.action === "WARNING") {
+    const subject = "Mavi Site — Hesabınıza Uyarı Verildi";
+    const text = [
+      `Merhaba ${payload.recipientName},`,
+      "",
+      "Hesabınıza platform kuralları kapsamında bir uyarı verilmiştir.",
+      payload.reason ? `Uyarı Sebebi: ${payload.reason}` : "",
+      "",
+      "Tekrarlanan ihlaller hesabınızın geçici veya kalıcı olarak askıya alınmasına yol açabilir.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const html = wrapHtmlLayout({
+      badgeText: "Hesap Uyarısı",
+      badgeBg: "#fef3c7",
+      badgeColor: "#92400e",
+      title: "Hesabınıza bir uyarı verildi",
+      bodyHtml: `
+        <p style="margin:0 0 12px;">Merhaba <strong>${escapeHtml(payload.recipientName)}</strong>,</p>
+        <div style="margin:14px 0;padding:14px 16px;background:#fffbeb;border-left:4px solid #d97706;border-radius:8px;color:#78350f;">
+          <strong>Uyarı Sebebi:</strong> ${escapeHtml(payload.reason || "Platform kuralları ihlali")}
+        </div>
+        <p style="margin:0;font-size:13px;color:#64748b;">Lütfen topluluk kurallarına dikkat ediniz. Tekrarlanan ihlallerde hesabınız askıya alınabilir.</p>
+      `,
+      ctaLabel: "Siteye Git",
+      ctaHref: `${CLIENT_URL}/dashboard`,
+    });
+    return { subject, text, html };
+  }
+
+  if (payload.action === "BAN") {
+    const durationText = payload.isPermanent
+      ? "Kalıcı (Süresiz)"
+      : `${payload.durationDays ?? ""} gün${payload.expiresAt ? ` (Bitiş: ${trDateFormatter.format(payload.expiresAt)})` : ""}`;
+    const subject = payload.isPermanent
+      ? "Mavi Site — Hesabınız Kalıcı Olarak Yasaklandı"
+      : "Mavi Site — Hesabınız Geçici Olarak Askıya Alındı";
+
+    const text = [
+      `Merhaba ${payload.recipientName},`,
+      "",
+      payload.isPermanent
+        ? "Hesabınız platform kurallarını ihlal ettiği için kalıcı olarak yasaklanmıştır."
+        : "Hesabınız geçici olarak askıya alınmıştır.",
+      `Süre: ${durationText}`,
+      payload.reason ? `Sebep: ${payload.reason}` : "",
+      "",
+      `Karara itiraz etmek için giriş ekranından ban itiraz formunu kullanabilirsiniz: ${CLIENT_URL}/login`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const html = wrapHtmlLayout({
+      badgeText: payload.isPermanent ? "Kalıcı Yasaklama" : "Geçici Askıya Alma",
+      badgeBg: "#fee2e2",
+      badgeColor: "#991b1b",
+      title: payload.isPermanent ? "Hesabınız kalıcı olarak yasaklandı" : "Hesabınız geçici olarak askıya alındı",
+      bodyHtml: `
+        <p style="margin:0 0 12px;">Merhaba <strong>${escapeHtml(payload.recipientName)}</strong>,</p>
+        <div style="margin:14px 0;padding:14px 16px;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;color:#7f1d1d;">
+          <p style="margin:0 0 6px;font-size:13px;"><strong>Süre:</strong> ${escapeHtml(durationText)}</p>
+          <p style="margin:0;font-size:13px;"><strong>Sebep:</strong> ${escapeHtml(payload.reason || "Platform kuralları ihlali")}</p>
+        </div>
+        <p style="margin:0;font-size:13px;color:#64748b;">Ban süresince ilanlarınız vitrinden gizlenir. Bu kararın hatalı olduğunu düşünüyorsanız giriş ekranındaki <strong>Ban İtiraz Formu</strong> üzerinden destek ekibimize ulaşabilirsiniz.</p>
+      `,
+      ctaLabel: "Giriş / İtiraz Ekranı",
+      ctaHref: `${CLIENT_URL}/login`,
+    });
+    return { subject, text, html };
+  }
+
+  // UNBAN
+  const subject = "Mavi Site — Hesabınızdaki Yasaklama Kaldırıldı";
+  const text = [
+    `Merhaba ${payload.recipientName},`,
+    "",
+    "Hesabınızdaki yasaklama yönetim tarafından kaldırılmıştır. Artık tekrar giriş yapabilir ve ilanlarınızı yönetebilirsiniz.",
+    payload.reason ? `Not: ${payload.reason}` : "",
+    "",
+    `${CLIENT_URL}/login`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const noteHtml = payload.reason
+    ? `<div style="margin:14px 0;padding:14px 16px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;color:#065f46;font-size:13px;"><strong>Not:</strong> ${escapeHtml(payload.reason)}</div>`
+    : "";
+
+  const html = wrapHtmlLayout({
+    badgeText: "Yasaklama Kaldırıldı",
+    badgeBg: "#d1fae5",
+    badgeColor: "#065f46",
+    title: "Hesabınız tekrar aktif edildi",
+    bodyHtml: `
+      <p style="margin:0 0 12px;">Merhaba <strong>${escapeHtml(payload.recipientName)}</strong>,</p>
+      <p style="margin:0 0 12px;">Hesabınızdaki yasaklama kaldırılmıştır. Artık yeniden giriş yapabilir ve onaylı ilanlarınızın yayında olduğunu görebilirsiniz.</p>
+      ${noteHtml}
+    `,
+    ctaLabel: "Giriş Yap",
+    ctaHref: `${CLIENT_URL}/login`,
+  });
+
+  return { subject, text, html };
+}
+
+function buildTicketReplyEmail(payload: TicketReplyEmailPayload) {
+  const preview =
+    payload.replyPreview.length > 350
+      ? payload.replyPreview.slice(0, 347) + "..."
+      : payload.replyPreview;
+  const isAppeal = payload.category === "BAN_APPEAL";
+  const ctaPath = isAppeal ? "/login" : "/support";
+  const ctaLabel = isAppeal ? "İtiraz Durumunu Gör" : "Destek Taleplerime Git";
+  const subject = `Destek Yanıtı (#${payload.ticketId}) — ${payload.subject}`;
+
+  const text = [
+    `Merhaba ${payload.recipientName},`,
+    "",
+    `#${payload.ticketId} "${payload.subject}" başlıklı ${isAppeal ? "ban itirazınıza" : "destek talebinize"} yönetim ekibi yanıt verdi:`,
+    "",
+    `"${preview}"`,
+    "",
+    `Detaylar: ${CLIENT_URL}${ctaPath}`,
+  ].join("\n");
+
+  const html = wrapHtmlLayout({
+    badgeText: isAppeal ? "Ban İtirazı Yanıtlandı" : "Destek Yanıtı",
+    badgeBg: "#dbeafe",
+    badgeColor: "#1d4ed8",
+    title: `#${payload.ticketId} — ${payload.subject}`,
+    bodyHtml: `
+      <p style="margin:0 0 12px;">Merhaba <strong>${escapeHtml(payload.recipientName)}</strong>,</p>
+      <p style="margin:0 0 12px;">${isAppeal ? "Ban itiraz talebinize" : "Destek talebinize"} yönetim ekibimiz tarafından yeni bir yanıt eklendi:</p>
+      <div style="margin:14px 0;padding:14px 16px;background:#f8fafc;border-left:4px solid #1d4ed8;border-radius:8px;color:#0f172a;white-space:pre-wrap;">${escapeHtml(preview)}</div>
+    `,
+    ctaLabel,
+    ctaHref: `${CLIENT_URL}${ctaPath}`,
+  });
+
+  return { subject, text, html };
+}
+
+const ADMIN_ALERT_META: Record<AdminAlertKind, { badge: string; bg: string; color: string }> = {
+  LISTING_PENDING: { badge: "Onay Bekleyen İlan", bg: "#fef3c7", color: "#92400e" },
+  LISTING_EDITED_PENDING: { badge: "Düzenlenen İlan (Onay)", bg: "#fef3c7", color: "#92400e" },
+  NEW_REPORT: { badge: "Yeni Şikayet", bg: "#fee2e2", color: "#991b1b" },
+  NEW_TICKET: { badge: "Yeni Destek Talebi", bg: "#dbeafe", color: "#1d4ed8" },
+  BAN_APPEAL: { badge: "Ban İtirazı", bg: "#fae8ff", color: "#86198f" },
+};
+
+function buildAdminAlertEmail(payload: AdminAlertEmailPayload) {
+  const meta = ADMIN_ALERT_META[payload.kind];
+  const detailPreview =
+    payload.detail && payload.detail.length > 350
+      ? payload.detail.slice(0, 347) + "..."
+      : payload.detail;
+
+  const subject = `[Admin] ${payload.subjectLine}`;
+  const textLines = [
+    `Merhaba ${payload.adminName},`,
+    "",
+    payload.summary,
+    `İşlemi Yapan: ${payload.actorName}`,
+  ];
+  if (detailPreview) textLines.push(`Detay: ${detailPreview}`);
+  textLines.push("", `Admin Paneli: ${CLIENT_URL}${payload.adminPath}`);
+
+  const detailHtml = detailPreview
+    ? `<p style="margin:10px 0 0;padding-top:10px;border-top:1px solid #e2e8f0;font-size:13px;color:#334155;white-space:pre-wrap;">${escapeHtml(detailPreview)}</p>`
+    : "";
+
+  const html = wrapHtmlLayout({
+    badgeText: meta.badge,
+    badgeBg: meta.bg,
+    badgeColor: meta.color,
+    title: payload.subjectLine,
+    bodyHtml: `
+      <p style="margin:0 0 12px;">Merhaba <strong>${escapeHtml(payload.adminName)}</strong>,</p>
+      <div style="margin:14px 0;padding:14px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
+        <p style="margin:0 0 6px;font-size:14px;color:#0f172a;">${escapeHtml(payload.summary)}</p>
+        <p style="margin:0;font-size:12px;color:#64748b;"><strong>Kullanıcı:</strong> ${escapeHtml(payload.actorName)}</p>
+        ${detailHtml}
+      </div>
+    `,
+    ctaLabel: "Admin Panelinde İncele",
+    ctaHref: `${CLIENT_URL}${payload.adminPath}`,
+  });
+
+  return { subject, text: textLines.join("\n"), html };
+}
+
 class TerminalEmailProvider implements EmailProvider {
   async sendOtp(payload: EmailOtpPayload): Promise<void> {
     console.log("==================================================");
@@ -286,6 +605,24 @@ class TerminalEmailProvider implements EmailProvider {
     console.log(
       `[EMAIL][APPOINTMENT:${payload.kind}] To: ${payload.to} | Actor: ${payload.actorName} | Listing: ${payload.listingTitle} | Date: ${when}`
     );
+  }
+
+  async sendListingModerationNotification(payload: ListingModerationEmailPayload): Promise<void> {
+    console.log(
+      `[EMAIL][LISTING:${payload.action}] To: ${payload.to} | Listing: #${payload.listingId} ${payload.listingTitle}`
+    );
+  }
+
+  async sendSanctionNotification(payload: SanctionEmailPayload): Promise<void> {
+    console.log(`[EMAIL][SANCTION:${payload.action}] To: ${payload.to} | Reason: ${payload.reason || "-"}`);
+  }
+
+  async sendTicketReplyNotification(payload: TicketReplyEmailPayload): Promise<void> {
+    console.log(`[EMAIL][TICKET_REPLY] To: ${payload.to} | Ticket: #${payload.ticketId} ${payload.subject}`);
+  }
+
+  async sendAdminAlertNotification(payload: AdminAlertEmailPayload): Promise<void> {
+    console.log(`[EMAIL][ADMIN_ALERT:${payload.kind}] To: ${payload.to} | ${payload.subjectLine}`);
   }
 }
 
@@ -341,6 +678,26 @@ class SmtpEmailProvider implements EmailProvider {
   async sendAppointmentNotification(payload: AppointmentEmailPayload): Promise<void> {
     const ok = await this.deliver(payload.to, buildAppointmentEmail(payload));
     if (!ok) await this.fallback.sendAppointmentNotification(payload);
+  }
+
+  async sendListingModerationNotification(payload: ListingModerationEmailPayload): Promise<void> {
+    const ok = await this.deliver(payload.to, buildListingModerationEmail(payload));
+    if (!ok) await this.fallback.sendListingModerationNotification(payload);
+  }
+
+  async sendSanctionNotification(payload: SanctionEmailPayload): Promise<void> {
+    const ok = await this.deliver(payload.to, buildSanctionEmail(payload));
+    if (!ok) await this.fallback.sendSanctionNotification(payload);
+  }
+
+  async sendTicketReplyNotification(payload: TicketReplyEmailPayload): Promise<void> {
+    const ok = await this.deliver(payload.to, buildTicketReplyEmail(payload));
+    if (!ok) await this.fallback.sendTicketReplyNotification(payload);
+  }
+
+  async sendAdminAlertNotification(payload: AdminAlertEmailPayload): Promise<void> {
+    const ok = await this.deliver(payload.to, buildAdminAlertEmail(payload));
+    if (!ok) await this.fallback.sendAdminAlertNotification(payload);
   }
 }
 
