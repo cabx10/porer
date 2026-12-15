@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { ChevronDown, LayoutDashboard, LogOut, MessageCircle, Plus, Search, UserRound } from "lucide-react";
+import { ChevronDown, LayoutDashboard, LifeBuoy, LogOut, MessageCircle, Plus, Search, UserRound } from "lucide-react";
 import Logo from "./Logo";
 import { useAuth } from "../auth";
 import { useLang, useT } from "../i18n";
@@ -79,6 +79,9 @@ function UserMenu() {
             </span>
             <UnreadBadge count={unreadCount} />
           </Link>
+          <Link to="/support" className={item}>
+            <LifeBuoy size={16} /> Destek
+          </Link>
           <Link to="/profile" className={item}>
             <UserRound size={16} /> {t("nav.profile")}
           </Link>
@@ -118,10 +121,15 @@ export default function Layout() {
             <Search size={16} /> {t("nav.search")}
           </NavLink>
           {user && (
-            <NavLink to="/messages" className={navLink}>
-              <MessageCircle size={16} /> {t("nav.messages")}
-              <UnreadBadge count={unreadCount} />
-            </NavLink>
+            <>
+              <NavLink to="/messages" className={navLink}>
+                <MessageCircle size={16} /> {t("nav.messages")}
+                <UnreadBadge count={unreadCount} />
+              </NavLink>
+              <NavLink to="/support" className={navLink}>
+                <LifeBuoy size={16} /> Destek
+              </NavLink>
+            </>
           )}
           <ThemeToggle />
           <LangSwitch />
@@ -195,6 +203,11 @@ export default function Layout() {
               <li>
                 <Link to="/messages" className="hover:text-white">
                   {t("nav.messages")}
+                </Link>
+              </li>
+              <li>
+                <Link to="/support" className="hover:text-white">
+                  Destek Merkezi
                 </Link>
               </li>
             </ul>

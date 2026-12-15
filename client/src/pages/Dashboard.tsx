@@ -1,11 +1,11 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { CalendarClock, Check, Clock, Eye, Home, ImageOff, Inbox, MessageCircle, Pencil, Plus, Send, Trash2, X } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, Clock, Eye, Home, ImageOff, Inbox, MessageCircle, Pencil, Plus, Send, Trash2, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { useT, formatDateTime, formatPrice } from "../i18n";
-import { Appointment, Listing } from "../types";
+import { Appointment, Listing, ListingModerationStatus } from "../types";
 import { locationText } from "../lib/format";
 import {
   AppointmentErr,
@@ -18,6 +18,28 @@ import {
 import { EmptyState, Field, Modal, PageLoader, Spinner, StatusBadge } from "../components/ui";
 
 type Tab = "listings" | "incoming" | "requests";
+
+function ListingModerationBadge({ status }: { status?: ListingModerationStatus }) {
+  if (!status || status === "APPROVED") {
+    return (
+      <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30">
+        Yayında
+      </span>
+    );
+  }
+  if (status === "PENDING") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30">
+        <Clock size={11} /> Onay Bekliyor
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-inset ring-red-200 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-500/30">
+      <AlertTriangle size={11} /> Reddedildi
+    </span>
+  );
+}
 
 function MyListings({ items, onDelete }: { items: Listing[]; onDelete: (l: Listing) => void }) {
   const t = useT();
@@ -48,9 +70,12 @@ function MyListings({ items, onDelete }: { items: Listing[]; onDelete: (l: Listi
             )}
           </Link>
           <div className="min-w-0 flex-1">
-            <Link to={`/listings/${l.id}`} className="line-clamp-1 font-semibold text-slate-900 dark:text-white hover:text-brand-700 dark:hover:text-brand-300">
-              {l.title}
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link to={`/listings/${l.id}`} className="line-clamp-1 font-semibold text-slate-900 dark:text-white hover:text-brand-700 dark:hover:text-brand-300">
+                {l.title}
+              </Link>
+              <ListingModerationBadge status={l.status} />
+            </div>
             <p className="mt-0.5 line-clamp-1 text-sm text-slate-500 dark:text-slate-400">{locationText(l)}</p>
             <p className="mt-1.5 text-sm">
               <span className="font-bold text-slate-900 dark:text-white">{formatPrice(l.price, t.lang)}</span>
@@ -59,6 +84,11 @@ function MyListings({ items, onDelete }: { items: Listing[]; onDelete: (l: Listi
                 {t("listing.perMonth")} · {l.area} m² · {t("listing.roomsCount", { n: l.rooms })}
               </span>
             </p>
+            {l.status === "REJECTED" && l.rejectionReason && (
+              <p className="mt-2 rounded-lg border border-red-200 bg-red-50/80 px-3 py-1.5 text-xs text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200">
+                <b>Red sebebi:</b> {l.rejectionReason}
+              </p>
+            )}
           </div>
           <div className="flex gap-2 sm:flex-col lg:flex-row">
             <Link to={`/listings/${l.id}`} className="btn-ghost btn-sm flex-1">

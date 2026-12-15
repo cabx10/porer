@@ -153,6 +153,10 @@ export default function Auth({ mode }: { mode: Mode }) {
       toast.success(t("auth.otp.codesSent"));
     } catch (e) {
       if (e instanceof ApiError) {
+        if (e.code === "USER_BANNED") {
+          // Global BanModal is opened automatically by api.ts
+          return;
+        }
         if (handleCooldownOrRateError(e)) return;
         if (e.code === "INVALID_NAME") {
           setErrors({ name: t("auth.err.name") });

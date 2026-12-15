@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
-import { getUser, requireAuth } from "./auth";
+import { getUser, requireAuth, tryGetOptionalAuth } from "./auth";
+import { getActiveBanForUser, notActivelyBannedWhere } from "./sanctions";
 import { AppError, asyncHandler, parsePositiveInt } from "./middleware/errorHandler";
 import {
   validateListingCreateInput,
@@ -68,7 +69,11 @@ listingsRouter.get(
   "/",
   asyncHandler(async (req, res) => {
     const q = req.query;
-    const where: Prisma.ListingWhereInput = {};
+    // Public catalog only shows admin-approved listings from owners who are not currently banned.
+    const where: Prisma.ListingWhereInput = {
+      status: "APPROVED",
+      owner: notActivelyBannedWhere(),
+    };
     const { minPrice, maxPrice, minArea, maxArea, page, limit } = validateListingSearchRanges(
       q as Record<string, unknown>
     );
@@ -106,10 +111,6 @@ listingsRouter.get(
 
     if (q.type === "HOME" || q.type === "OFFICE") where.type = q.type;
 
-    // Rooms filtering:
-    // 1) Multi-select room presets or custom input (e.g. 1+1, 2+1, 5+ -> rooms=1,2,5+)
-    //    Takes number before '+' like in 2+1 -> 2
-    // 2) Minimum room count (if minRooms passed)
     const roomConditions: Prisma.ListingWhereInput[] = [];
 
     const rawRooms = q.rooms;
@@ -206,10 +207,34 @@ listingsRouter.get(
 
     const item = await prisma.listing.findUnique({
       where: { id: listingId },
-      include: { owner: { select: { id: true, name: true, phone: true } } },
+      include: {
+        owner: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            isPermanentlyBanned: true,
+            bannedUntil: true,
+            banReason: true,
+          },
+        },
+      },
     });
     if (!item) throw new AppError(404, "Listing not found");
-    res.json(item);
+
+    const ownerBanned = Boolean(getActiveBanForUser(item.owner));
+    const isPubliclyVisible = item.status === "APPROVED" && !ownerBanned;
+
+    if (!isPubliclyVisible) {
+      const viewer = await tryGetOptionalAuth(req);
+      const canPreview = Boolean(viewer && (viewer.isAdmin || viewer.id === item.ownerId));
+      if (!canPreview) {
+        throw new AppError(404, "Listing not found");
+      }
+    }
+
+    const { isPermanentlyBanned: _ipb, bannedUntil: _bu, banReason: _br, ...safeOwner } = item.owner;
+    res.json({ ...item, owner: safeOwner });
   })
 );
 
@@ -228,6 +253,7 @@ listingsRouter.post(
           ...data,
           photos: photoUrls,
           ownerId: getUser(req).id,
+          status: "PENDING",
         },
       });
 
@@ -301,11 +327,16 @@ listingsRouter.put(
         photoUrls = [...photoUrls, ...newPhotos];
       }
 
+      // Editing a listing sends it back to admin approval queue to prevent post-approval abuse.
       const updated = await prisma.listing.update({
         where: { id: listingId },
         data: {
           ...data,
           photos: photoUrls,
+          status: "PENDING",
+          rejectionReason: null,
+          reviewedAt: null,
+          reviewedById: null,
         },
       });
 
