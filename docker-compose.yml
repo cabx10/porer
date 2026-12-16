@@ -42,6 +42,10 @@ services:
       SMTP_USER: "${SMTP_USER:-}"
       SMTP_PASS: "${SMTP_PASS:-}"
       SMTP_FROM: "${SMTP_FROM:-Mavi Site <noreply@mavisite.local>}"
+      # Docker on Windows does not forward file-change events into the container,
+      # so enable Chokidar polling for `tsx watch` hot-reloading.
+      CHOKIDAR_USEPOLLING: "true"
+      CHOKIDAR_INTERVAL: "300"
     ports:
       - "4000:4000"
     volumes:
