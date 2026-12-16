@@ -2,6 +2,7 @@ import { Router } from "express";
 import { prisma } from "./db";
 import { getUser, requireAuth } from "./auth";
 import { AppError, asyncHandler, parsePositiveInt } from "./middleware/errorHandler";
+import { notifyAdminsByEmail } from "./sanctions";
 
 export const reportsRouter = Router();
 
@@ -59,8 +60,19 @@ reportsRouter.post(
           reason,
           details: details || null,
         },
+        include: { reporter: { select: { name: true } } },
       });
-      return res.status(201).json(report);
+      const { reporter, ...reportPayload } = report;
+      notifyAdminsByEmail({
+        kind: "NEW_REPORT",
+        actorName: reporter.name,
+        subjectLine: `Yeni İlan Şikayeti (#${report.id})`,
+        summary: `#${listing.id} "${listing.title}" ilanı hakkında yeni bir şikayet oluşturuldu.`,
+        detail: details ? `${reason}\n${details}` : reason,
+        adminPath: "/admin/reports",
+        excludeUserId: reporterId,
+      });
+      return res.status(201).json(reportPayload);
     }
 
     // MESSAGE report
@@ -103,8 +115,20 @@ reportsRouter.post(
         reason,
         details: details || null,
       },
+      include: { reporter: { select: { name: true } } },
     });
 
-    res.status(201).json(report);
+    const { reporter, ...reportPayload } = report;
+    notifyAdminsByEmail({
+      kind: "NEW_REPORT",
+      actorName: reporter.name,
+      subjectLine: `Yeni Mesaj Şikayeti (#${report.id})`,
+      summary: `Bir sohbet mesajı hakkında yeni şikayet oluşturuldu (Mesaj #${message.id}).`,
+      detail: details ? `${reason}\n${details}` : reason,
+      adminPath: "/admin/reports",
+      excludeUserId: reporterId,
+    });
+
+    res.status(201).json(reportPayload);
   })
 );

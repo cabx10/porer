@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
+import { AdminAlertKind, getEmailProvider } from "./providers/email";
 
 const SECRET = process.env.JWT_SECRET || "dev-secret";
 
@@ -118,4 +119,47 @@ export async function createAuditLog(params: {
   } catch (err) {
     console.error("Failed to record audit log:", err);
   }
+}
+
+/**
+ * Fire-and-forget email notification to all active (non-banned) ADMIN accounts.
+ * Used for moderation queue alerts (pending listings, reports, support tickets, ban appeals).
+ */
+export function notifyAdminsByEmail(params: {
+  kind: AdminAlertKind;
+  actorName: string;
+  subjectLine: string;
+  summary: string;
+  detail?: string;
+  adminPath: string;
+  excludeUserId?: number;
+}) {
+  void (async () => {
+    const admins = await prisma.user.findMany({
+      where: {
+        role: "ADMIN",
+        ...notActivelyBannedWhere(),
+        ...(params.excludeUserId ? { id: { not: params.excludeUserId } } : {}),
+      },
+      select: { name: true, email: true },
+    });
+
+    const provider = getEmailProvider();
+    await Promise.all(
+      admins
+        .filter((a) => Boolean(a.email))
+        .map((a) =>
+          provider.sendAdminAlertNotification({
+            to: a.email,
+            adminName: a.name,
+            kind: params.kind,
+            actorName: params.actorName,
+            subjectLine: params.subjectLine,
+            summary: params.summary,
+            detail: params.detail,
+            adminPath: params.adminPath,
+          })
+        )
+    );
+  })().catch((err) => console.error("[EMAIL] Admin alert notification failed:", err));
 }

@@ -16,17 +16,32 @@ services:
       timeout: 5s
       retries: 10
 
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
   api:
     build: ./server
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
+      mailpit:
+        condition: service_started
     environment:
       DATABASE_URL: "postgresql://postgres:postgres@db:5432/rental?schema=public"
       JWT_SECRET: "${JWT_SECRET:-change-me}"
       PORT: 4000
       CLIENT_URL: "http://localhost:5173"
+      SMTP_HOST: "${SMTP_HOST:-mailpit}"
+      SMTP_PORT: "${SMTP_PORT:-1025}"
+      SMTP_SECURE: "${SMTP_SECURE:-false}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASS: "${SMTP_PASS:-}"
+      SMTP_FROM: "${SMTP_FROM:-Mavi Site <noreply@mavisite.local>}"
     ports:
       - "4000:4000"
     volumes:

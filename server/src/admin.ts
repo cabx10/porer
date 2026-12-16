@@ -15,6 +15,7 @@ import {
   getActiveBanForUser,
 } from "./sanctions";
 import { AppError, asyncHandler, parsePositiveInt } from "./middleware/errorHandler";
+import { getEmailProvider } from "./providers/email";
 
 export const adminRouter = Router();
 
@@ -230,7 +231,10 @@ adminRouter.patch(
     const listingId = parsePositiveInt(req.params.id);
     if (!listingId) throw new AppError(400, "Geçersiz ilan ID");
 
-    const existing = await prisma.listing.findUnique({ where: { id: listingId } });
+    const existing = await prisma.listing.findUnique({
+      where: { id: listingId },
+      include: { owner: { select: { name: true, email: true } } },
+    });
     if (!existing) throw new AppError(404, "İlan bulunamadı");
 
     const admin = getAdmin(req);
@@ -252,6 +256,18 @@ adminRouter.patch(
       summary: `#${listingId} "${existing.title}" ilanı onaylandı`,
     });
 
+    if (existing.owner?.email) {
+      void getEmailProvider()
+        .sendListingModerationNotification({
+          to: existing.owner.email,
+          recipientName: existing.owner.name,
+          listingId,
+          listingTitle: existing.title,
+          action: "APPROVED",
+        })
+        .catch((err) => console.error("[EMAIL] Listing approved notification failed:", err));
+    }
+
     res.json(updated);
   })
 );
@@ -268,7 +284,10 @@ adminRouter.patch(
       throw new AppError(400, "Red sebebi en az 3 karakter olmalıdır");
     }
 
-    const existing = await prisma.listing.findUnique({ where: { id: listingId } });
+    const existing = await prisma.listing.findUnique({
+      where: { id: listingId },
+      include: { owner: { select: { name: true, email: true } } },
+    });
     if (!existing) throw new AppError(404, "İlan bulunamadı");
 
     const admin = getAdmin(req);
@@ -291,6 +310,19 @@ adminRouter.patch(
       metadata: { reason },
     });
 
+    if (existing.owner?.email) {
+      void getEmailProvider()
+        .sendListingModerationNotification({
+          to: existing.owner.email,
+          recipientName: existing.owner.name,
+          listingId,
+          listingTitle: existing.title,
+          action: "REJECTED",
+          reason,
+        })
+        .catch((err) => console.error("[EMAIL] Listing rejected notification failed:", err));
+    }
+
     res.json(updated);
   })
 );
@@ -302,7 +334,10 @@ adminRouter.delete(
     const listingId = parsePositiveInt(req.params.id);
     if (!listingId) throw new AppError(400, "Geçersiz ilan ID");
 
-    const existing = await prisma.listing.findUnique({ where: { id: listingId } });
+    const existing = await prisma.listing.findUnique({
+      where: { id: listingId },
+      include: { owner: { select: { name: true, email: true } } },
+    });
     if (!existing) throw new AppError(404, "İlan bulunamadı");
 
     const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
@@ -332,6 +367,19 @@ adminRouter.delete(
       summary: `#${listingId} "${existing.title}" ilanı admin tarafından silindi`,
       metadata: reason ? { reason } : undefined,
     });
+
+    if (existing.owner?.email) {
+      void getEmailProvider()
+        .sendListingModerationNotification({
+          to: existing.owner.email,
+          recipientName: existing.owner.name,
+          listingId,
+          listingTitle: existing.title,
+          action: "DELETED",
+          reason: reason || undefined,
+        })
+        .catch((err) => console.error("[EMAIL] Listing deleted notification failed:", err));
+    }
 
     res.json({ ok: true });
   })
@@ -569,6 +617,17 @@ adminRouter.post(
       metadata: { sanctionId: sanction.id, reason, sourceType, sourceId },
     });
 
+    if (target.email) {
+      void getEmailProvider()
+        .sendSanctionNotification({
+          to: target.email,
+          recipientName: target.name,
+          action: "WARNING",
+          reason,
+        })
+        .catch((err) => console.error("[EMAIL] Warning notification failed:", err));
+    }
+
     res.status(201).json(sanction);
   })
 );
@@ -673,6 +732,20 @@ adminRouter.post(
       metadata: { sanctionId: sanction.id, durationDays: durationDaysRaw, isPermanent, reason, sourceType, sourceId },
     });
 
+    if (target.email) {
+      void getEmailProvider()
+        .sendSanctionNotification({
+          to: target.email,
+          recipientName: target.name,
+          action: "BAN",
+          reason,
+          isPermanent,
+          durationDays: isPermanent ? null : durationDaysRaw,
+          expiresAt,
+        })
+        .catch((err) => console.error("[EMAIL] Ban notification failed:", err));
+    }
+
     res.status(201).json({ sanction, activeBan });
   })
 );
@@ -725,6 +798,17 @@ adminRouter.post(
       summary: `${target.name} (${target.email}) kullanıcısının banı kaldırıldı`,
       metadata: revokeReason ? { revokeReason } : undefined,
     });
+
+    if (target.email) {
+      void getEmailProvider()
+        .sendSanctionNotification({
+          to: target.email,
+          recipientName: target.name,
+          action: "UNBAN",
+          reason: revokeReason || undefined,
+        })
+        .catch((err) => console.error("[EMAIL] Unban notification failed:", err));
+    }
 
     res.json({ ok: true });
   })
@@ -989,7 +1073,10 @@ adminRouter.post(
       throw new AppError(400, "Yanıt 2 ile 3000 karakter arasında olmalıdır");
     }
 
-    const ticket = await prisma.supportTicket.findUnique({ where: { id: ticketId } });
+    const ticket = await prisma.supportTicket.findUnique({
+      where: { id: ticketId },
+      include: { user: { select: { name: true, email: true } } },
+    });
     if (!ticket) throw new AppError(404, "Destek talebi bulunamadı");
 
     const admin = getAdmin(req);
@@ -1016,6 +1103,20 @@ adminRouter.post(
       targetId: ticketId,
       summary: `#${ticketId} "${ticket.subject}" destek talebi yanıtlandı (${nextStatus})`,
     });
+
+    if (ticket.user?.email) {
+      void getEmailProvider()
+        .sendTicketReplyNotification({
+          to: ticket.user.email,
+          recipientName: ticket.user.name,
+          ticketId,
+          subject: ticket.subject,
+          category: ticket.category,
+          replyPreview: content,
+          status: nextStatus,
+        })
+        .catch((err) => console.error("[EMAIL] Ticket reply notification failed:", err));
+    }
 
     res.status(201).json({ message, status: nextStatus });
   })

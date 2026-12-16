@@ -2,7 +2,7 @@ import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { getUser, requireAuth, tryGetOptionalAuth } from "./auth";
-import { getActiveBanForUser, notActivelyBannedWhere } from "./sanctions";
+import { getActiveBanForUser, notActivelyBannedWhere, notifyAdminsByEmail } from "./sanctions";
 import { AppError, asyncHandler, parsePositiveInt } from "./middleware/errorHandler";
 import {
   validateListingCreateInput,
@@ -248,16 +248,29 @@ listingsRouter.post(
       const data = validateListingCreateInput((req.body ?? {}) as Record<string, unknown>);
       const photoUrls = files ? files.map((f) => "/uploads/" + f.filename) : [];
 
+      const userId = getUser(req).id;
       const created = await prisma.listing.create({
         data: {
           ...data,
           photos: photoUrls,
-          ownerId: getUser(req).id,
+          ownerId: userId,
           status: "PENDING",
         },
+        include: { owner: { select: { name: true } } },
       });
 
-      res.status(201).json(created);
+      const { owner, ...listingPayload } = created;
+      notifyAdminsByEmail({
+        kind: "LISTING_PENDING",
+        actorName: owner.name,
+        subjectLine: `Yeni İlan Onay Bekliyor (#${created.id})`,
+        summary: `#${created.id} "${created.title}" ilanı yayınlanmak için onayınızı bekliyor.`,
+        detail: `${created.district ? `${created.district}, ` : ""}${created.city} · ${created.price} ₺/ay · ${created.area} m²`,
+        adminPath: "/admin/listings?status=PENDING",
+        excludeUserId: userId,
+      });
+
+      res.status(201).json(listingPayload);
     } catch (err) {
       cleanupUploadedFiles(files);
       throw err;
@@ -338,9 +351,21 @@ listingsRouter.put(
           reviewedAt: null,
           reviewedById: null,
         },
+        include: { owner: { select: { name: true } } },
       });
 
-      res.json(updated);
+      const { owner, ...updatedPayload } = updated;
+      notifyAdminsByEmail({
+        kind: "LISTING_EDITED_PENDING",
+        actorName: owner.name,
+        subjectLine: `Düzenlenen İlan Onay Bekliyor (#${updated.id})`,
+        summary: `#${updated.id} "${updated.title}" ilanı düzenlendi ve tekrar onay kuyruğuna alındı.`,
+        detail: `${updated.district ? `${updated.district}, ` : ""}${updated.city} · ${updated.price} ₺/ay · ${updated.area} m²`,
+        adminPath: "/admin/listings?status=PENDING",
+        excludeUserId: userId,
+      });
+
+      res.json(updatedPayload);
     } catch (err) {
       cleanupUploadedFiles(files);
       throw err;
