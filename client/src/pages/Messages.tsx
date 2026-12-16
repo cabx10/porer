@@ -32,9 +32,23 @@ export default function Messages() {
   useEffect(load, [load]);
   useEffect(() => {
     if (!socket) return;
+    const onBanStatusChanged = (payload: { userId?: number; isBanned?: boolean }) => {
+      if (!payload?.userId) return;
+      setConvs((prev) =>
+        prev
+          ? prev.map((c) =>
+              c.otherUser.id === payload.userId
+                ? { ...c, otherUser: { ...c.otherUser, isBanned: Boolean(payload.isBanned) } }
+                : c
+            )
+          : prev
+      );
+    };
     socket.on("new_message", load);
+    socket.on("user_ban_status_changed", onBanStatusChanged);
     return () => {
       socket.off("new_message", load);
+      socket.off("user_ban_status_changed", onBanStatusChanged);
     };
   }, [socket, load]);
 
@@ -129,7 +143,14 @@ export default function Messages() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="truncate font-semibold text-slate-900 dark:text-white">{c.otherUser.name}</span>
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate font-semibold text-slate-900 dark:text-white">{c.otherUser.name}</span>
+                        {c.otherUser.isBanned && (
+                          <span className="shrink-0 rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-950/70 dark:text-red-300">
+                            {t("messages.suspendedBadge")}
+                          </span>
+                        )}
+                      </div>
                       <div className="flex shrink-0 items-center gap-1.5">
                         {unread > 0 && (
                           <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
@@ -154,7 +175,14 @@ export default function Messages() {
                   <ArrowLeft size={18} />
                 </button>
                 <div className="min-w-0">
-                  <p className="truncate font-semibold text-slate-900 dark:text-white">{active.otherUser.name}</p>
+                  <div className="flex items-center gap-2">
+                    <p className="truncate font-semibold text-slate-900 dark:text-white">{active.otherUser.name}</p>
+                    {active.otherUser.isBanned && (
+                      <span className="shrink-0 rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-700 dark:bg-red-950/70 dark:text-red-300">
+                        {t("messages.suspendedBadge")}
+                      </span>
+                    )}
+                  </div>
                   {active.listingId ? (
                     <Link to={`/listings/${active.listingId}`} className="truncate text-xs text-brand-700 dark:text-brand-300 hover:underline">
                       {active.listingTitle}
@@ -164,7 +192,14 @@ export default function Messages() {
                   )}
                 </div>
               </header>
-              <ChatBox key={`${active.listingId}_${active.otherUser.id}`} listingId={active.listingId} otherUserId={active.otherUser.id} onSent={load} className="flex-1" />
+              <ChatBox
+                key={`${active.listingId}_${active.otherUser.id}`}
+                listingId={active.listingId}
+                otherUserId={active.otherUser.id}
+                initialOtherUserBanned={Boolean(active.otherUser.isBanned)}
+                onSent={load}
+                className="flex-1"
+              />
             </section>
           ) : (
             <div className="hidden place-items-center text-center text-slate-500 dark:text-slate-400 md:grid">

@@ -80,9 +80,14 @@ export interface Conversation {
   listingId: number;
   listingTitle: string;
   listingPhoto?: string;
-  otherUser: { id: number; name: string };
+  otherUser: { id: number; name: string; isBanned?: boolean };
   lastMessage: string;
   date: string;
+}
+
+export interface ConversationMessagesResponse {
+  messages: Message[];
+  otherUserBanned: boolean;
 }
 
 export interface ActiveBanInfo {

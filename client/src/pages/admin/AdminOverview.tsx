@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Ban, CheckCircle2, ClipboardList, Clock, Flag, LifeBuoy, Shield, Users } from "lucide-react";
 import { adminApi } from "../../adminApi";
+import { useAdminLiveRefresh } from "../../adminSocket";
 import { AdminAuditLogItem } from "../../types";
-import { formatDateTime } from "../../i18n";
+import { formatDateTime, useT } from "../../i18n";
 import { PageLoader } from "../../components/ui";
 
 interface StatsResponse {
@@ -22,58 +23,65 @@ interface StatsResponse {
 }
 
 export default function AdminOverview() {
+  const t = useT();
   const [data, setData] = useState<StatsResponse | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     adminApi<StatsResponse>("/stats")
       .then(setData)
-      .catch(() => setData(null));
+      .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useAdminLiveRefresh(["all"], load);
 
   if (!data) return <PageLoader />;
 
   const c = data.counts;
   const cards = [
     {
-      label: "Onay Bekleyen İlan",
+      label: t("admin.overview.pendingListings"),
       value: c.pendingListings,
       to: "/admin/listings?status=PENDING",
       icon: Clock,
       color: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
     },
     {
-      label: "Açık Şikayetler",
+      label: t("admin.overview.openReports"),
       value: c.openReports,
       to: "/admin/reports",
       icon: Flag,
       color: "bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300",
     },
     {
-      label: "Açık Destek Talepleri",
+      label: t("admin.overview.openTickets"),
       value: c.openTickets,
-      sub: c.banAppealTickets > 0 ? `${c.banAppealTickets} ban itirazı` : undefined,
+      sub: c.banAppealTickets > 0 ? t("admin.overview.banAppealsSub", { n: c.banAppealTickets }) : undefined,
       to: "/admin/tickets",
       icon: LifeBuoy,
       color: "bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300",
     },
     {
-      label: "Aktif Banlı Kullanıcı",
+      label: t("admin.overview.activeBans"),
       value: c.activeBans,
       to: "/admin/users?filter=BANNED",
       icon: Ban,
       color: "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300",
     },
     {
-      label: "Yayındaki İlanlar",
+      label: t("admin.overview.approvedListings"),
       value: c.approvedListings,
       to: "/admin/listings?status=APPROVED",
       icon: CheckCircle2,
       color: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300",
     },
     {
-      label: "Toplam Kullanıcı",
+      label: t("admin.overview.totalUsers"),
       value: c.totalUsers,
-      sub: `${c.adminCount} admin`,
+      sub: t("admin.overview.adminCountSub", { n: c.adminCount }),
       to: "/admin/users",
       icon: Users,
       color: "bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300",
@@ -83,10 +91,8 @@ export default function AdminOverview() {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Genel Bakış</h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Platform moderasyonu, destek talepleri ve kullanıcı güvenliğinin anlık özeti.
-        </p>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{t("admin.overview.title")}</h1>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{t("admin.overview.subtitle")}</p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -94,7 +100,7 @@ export default function AdminOverview() {
           const Icon = card.icon;
           return (
             <Link
-              key={card.label}
+              key={card.to}
               to={card.to}
               className="card group flex items-center justify-between p-5 transition hover:border-brand-300 dark:hover:border-brand-700"
             >
@@ -116,20 +122,18 @@ export default function AdminOverview() {
       <div className="card overflow-hidden">
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
           <h2 className="flex items-center gap-2 font-semibold text-slate-900 dark:text-white">
-            <ClipboardList size={18} className="text-brand-600" /> Son Admin İşlemleri
+            <ClipboardList size={18} className="text-brand-600" /> {t("admin.overview.recentLogs")}
           </h2>
           <Link
             to="/admin/audit-logs"
             className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline dark:text-brand-300"
           >
-            Tümünü Gör <ArrowRight size={13} />
+            {t("admin.overview.viewAll")} <ArrowRight size={13} />
           </Link>
         </div>
 
         {data.recentLogs.length === 0 ? (
-          <p className="p-6 text-center text-sm text-slate-500 dark:text-slate-400">
-            Henüz kayıtlı bir admin işlemi bulunmuyor.
-          </p>
+          <p className="p-6 text-center text-sm text-slate-500 dark:text-slate-400">{t("admin.overview.noLogs")}</p>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {data.recentLogs.map((log) => (
@@ -145,7 +149,7 @@ export default function AdminOverview() {
                     <Shield size={11} /> {log.admin.name} ({log.admin.email})
                   </p>
                 </div>
-                <span className="shrink-0 text-xs text-slate-400">{formatDateTime(log.createdAt, "tr")}</span>
+                <span className="shrink-0 text-xs text-slate-400">{formatDateTime(log.createdAt, t.lang)}</span>
               </div>
             ))}
           </div>

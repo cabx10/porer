@@ -16,6 +16,9 @@ import {
 } from "lucide-react";
 import { adminApi } from "../../adminApi";
 import { useAdminAuth } from "../../adminAuth";
+import { AdminSocketProvider, useAdminLiveRefresh, useAdminSocketConnected } from "../../adminSocket";
+import { useT } from "../../i18n";
+import LangSwitch from "../../components/LangSwitch";
 import { ThemeToggle } from "../../theme";
 
 interface BadgeCounts {
@@ -24,8 +27,10 @@ interface BadgeCounts {
   openTickets: number;
 }
 
-export default function AdminLayout() {
+function AdminLayoutInner() {
+  const t = useT();
   const { admin, signOutAdmin } = useAdminAuth();
+  const liveConnected = useAdminSocketConnected();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [counts, setCounts] = useState<BadgeCounts>({
@@ -50,7 +55,7 @@ export default function AdminLayout() {
 
   useEffect(() => {
     refreshCounts();
-    const timer = window.setInterval(refreshCounts, 30000);
+    const timer = window.setInterval(refreshCounts, 60000);
     const onRefresh = () => refreshCounts();
     window.addEventListener("admin:refresh-counts", onRefresh);
     return () => {
@@ -59,14 +64,16 @@ export default function AdminLayout() {
     };
   }, [refreshCounts]);
 
+  useAdminLiveRefresh(["all"], refreshCounts);
+
   const navItems = [
-    { to: "/admin", label: "Genel Bakış", icon: LayoutDashboard, end: true, badge: 0 },
-    { to: "/admin/listings", label: "İlan Onayları", icon: Home, badge: counts.pendingListings },
-    { to: "/admin/users", label: "Kullanıcılar & Ban", icon: Users, badge: 0 },
-    { to: "/admin/reports", label: "Şikayetler", icon: Flag, badge: counts.openReports },
-    { to: "/admin/tickets", label: "Destek & İtirazlar", icon: LifeBuoy, badge: counts.openTickets },
-    { to: "/admin/admins", label: "Admin Yönetimi", icon: Shield, badge: 0 },
-    { to: "/admin/audit-logs", label: "İşlem Kayıtları", icon: ClipboardList, badge: 0 },
+    { to: "/admin", label: t("admin.nav.overview"), icon: LayoutDashboard, end: true, badge: 0 },
+    { to: "/admin/listings", label: t("admin.nav.listings"), icon: Home, badge: counts.pendingListings },
+    { to: "/admin/users", label: t("admin.nav.users"), icon: Users, badge: 0 },
+    { to: "/admin/reports", label: t("admin.nav.reports"), icon: Flag, badge: counts.openReports },
+    { to: "/admin/tickets", label: t("admin.nav.tickets"), icon: LifeBuoy, badge: counts.openTickets },
+    { to: "/admin/admins", label: t("admin.nav.admins"), icon: Shield, badge: 0 },
+    { to: "/admin/audit-logs", label: t("admin.nav.auditLogs"), icon: ClipboardList, badge: 0 },
   ];
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
@@ -100,7 +107,7 @@ export default function AdminLayout() {
             <div>
               <p className="text-sm font-bold leading-tight text-slate-900 dark:text-white">Mavi Site</p>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400">
-                Admin Paneli
+                {t("admin.panelTitle")}
               </p>
             </div>
           </div>
@@ -161,7 +168,7 @@ export default function AdminLayout() {
             }}
             className="btn-danger btn-sm w-full"
           >
-            <LogOut size={14} /> Admin Çıkışı
+            <LogOut size={14} /> {t("admin.logout")}
           </button>
         </div>
       </aside>
@@ -174,12 +181,13 @@ export default function AdminLayout() {
               type="button"
               onClick={() => setSidebarOpen(true)}
               className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden"
-              aria-label="Menü"
+              aria-label={t("admin.menu")}
             >
               <Menu size={20} />
             </button>
-            <span className="hidden rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30 sm:inline-flex">
-              İzole Admin Oturumu Aktif
+            <span className="hidden items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30 sm:inline-flex">
+              <span className={`h-2 w-2 rounded-full ${liveConnected ? "bg-emerald-500 animate-pulse" : "bg-slate-400"}`} />
+              {t("admin.sessionActive")}
             </span>
           </div>
 
@@ -190,9 +198,10 @@ export default function AdminLayout() {
               rel="noreferrer"
               className="btn-secondary btn-sm"
             >
-              <ExternalLink size={14} /> Siteyi Yeni Sekmede Aç
+              <ExternalLink size={14} /> <span className="hidden sm:inline">{t("admin.openSite")}</span>
             </a>
             <ThemeToggle />
+            <LangSwitch />
           </div>
         </header>
 
@@ -201,5 +210,13 @@ export default function AdminLayout() {
         </main>
       </div>
     </div>
+  );
+}
+
+export default function AdminLayout() {
+  return (
+    <AdminSocketProvider>
+      <AdminLayoutInner />
+    </AdminSocketProvider>
   );
 }

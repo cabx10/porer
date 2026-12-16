@@ -3,8 +3,9 @@ import { useSearchParams } from "react-router-dom";
 import { AlertTriangle, Ban, CheckCircle2, Eye, MessageCircle, Search, Shield, Unlock } from "lucide-react";
 import toast from "react-hot-toast";
 import { adminApi } from "../../adminApi";
+import { useAdminLiveRefresh } from "../../adminSocket";
 import { ActiveBanInfo, ListingModerationStatus } from "../../types";
-import { formatDateTime, formatPrice } from "../../i18n";
+import { formatDateTime, formatPrice, useT } from "../../i18n";
 import { Modal, PageLoader, Spinner } from "../../components/ui";
 import AdminPagination from "./AdminPagination";
 import SanctionActionModal, { SanctionTarget } from "./SanctionActionModal";
@@ -74,6 +75,7 @@ interface UserDetailResponse {
 }
 
 export default function AdminUsers() {
+  const t = useT();
   const [params, setParams] = useSearchParams();
   const filter = (params.get("filter") || "ALL").toUpperCase();
   const [search, setSearch] = useState(params.get("search") || "");
@@ -104,15 +106,19 @@ export default function AdminUsers() {
     load();
   }, [filter, page]);
 
-  const loadDetail = useCallback((id: number) => {
-    setLoadingDetail(true);
+  const loadDetail = useCallback((id: number, silent = false) => {
+    if (!silent) setLoadingDetail(true);
     adminApi<UserDetailResponse>(`/users/${id}`)
       .then(setDetail)
       .catch((e) => {
-        toast.error((e as Error).message);
-        setDetailId(null);
+        if (!silent) {
+          toast.error((e as Error).message);
+          setDetailId(null);
+        }
       })
-      .finally(() => setLoadingDetail(false));
+      .finally(() => {
+        if (!silent) setLoadingDetail(false);
+      });
   }, []);
 
   useEffect(() => {
@@ -120,8 +126,13 @@ export default function AdminUsers() {
     else setDetail(null);
   }, [detailId, loadDetail]);
 
+  useAdminLiveRefresh(["users", "listings", "reports", "admins"], () => {
+    load();
+    if (detailId) loadDetail(detailId, true);
+  });
+
   const handleUnban = async (userId: number, userName: string) => {
-    const note = window.prompt(`${userName} kullanıcısının banını kaldırma sebebi (isteğe bağlı):`, "İtiraz onaylandı / Admin kararı");
+    const note = window.prompt(t("admin.users.unbanPrompt", { name: userName }), t("admin.users.unbanDefault"));
     if (note === null) return;
     setUnbanBusy(true);
     try {
@@ -129,7 +140,7 @@ export default function AdminUsers() {
         method: "POST",
         body: { reason: note.trim() || undefined },
       });
-      toast.success(`${userName} kullanıcısının banı kaldırıldı.`);
+      toast.success(t("admin.users.toastUnbanned", { name: userName }));
       load();
       if (detailId === userId) loadDetail(userId);
       window.dispatchEvent(new Event("admin:refresh-counts"));
@@ -143,20 +154,18 @@ export default function AdminUsers() {
   if (!data) return <PageLoader />;
 
   const filters = [
-    { id: "ALL", label: "Tüm Kullanıcılar" },
-    { id: "BANNED", label: "Aktif Banlılar" },
-    { id: "WARNED", label: "Uyarı Alanlar" },
-    { id: "ADMINS", label: "Adminler" },
+    { id: "ALL", label: t("admin.users.filter.all") },
+    { id: "BANNED", label: t("admin.users.filter.banned") },
+    { id: "WARNED", label: t("admin.users.filter.warned") },
+    { id: "ADMINS", label: t("admin.users.filter.admins") },
   ];
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Kullanıcılar & Ceza Yönetimi</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Kullanıcı sicillerini inceleyin; uyarı, süreli ban (1/3/5/7/30/90 gün) veya kalıcı ban uygulayın.
-          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{t("admin.users.title")}</h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{t("admin.users.subtitle")}</p>
         </div>
 
         <form
@@ -171,13 +180,13 @@ export default function AdminUsers() {
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               className="input w-64 pl-9"
-              placeholder="Ad, e-posta, telefon veya #ID..."
+              placeholder={t("admin.users.searchPlaceholder")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
           <button type="submit" className="btn-secondary">
-            Ara
+            {t("admin.listings.searchBtn")}
           </button>
         </form>
       </div>
@@ -207,17 +216,17 @@ export default function AdminUsers() {
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400">
               <tr>
-                <th className="px-4 py-3">Kullanıcı</th>
-                <th className="px-4 py-3">Durum</th>
-                <th className="px-4 py-3">İlan / Uyarı</th>
-                <th className="px-4 py-3 text-right">İşlemler</th>
+                <th className="px-4 py-3">{t("admin.users.col.user")}</th>
+                <th className="px-4 py-3">{t("admin.users.col.status")}</th>
+                <th className="px-4 py-3">{t("admin.users.col.activity")}</th>
+                <th className="px-4 py-3 text-right">{t("admin.users.col.actions")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {data.items.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="px-4 py-10 text-center text-slate-500">
-                    Kullanıcı bulunamadı.
+                    {t("admin.users.empty")}
                   </td>
                 </tr>
               ) : (
@@ -240,30 +249,31 @@ export default function AdminUsers() {
                       {u.activeBan ? (
                         <div>
                           <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-700 dark:bg-red-950/70 dark:text-red-300">
-                            <Ban size={12} /> {u.activeBan.isPermanent ? "Perma Ban" : "Süreli Ban"}
+                            <Ban size={12} /> {u.activeBan.isPermanent ? t("admin.users.permaBan") : t("admin.users.tempBan")}
                           </span>
                           {!u.activeBan.isPermanent && u.activeBan.bannedUntil && (
                             <p className="mt-0.5 text-[11px] text-slate-500">
-                              Bitiş: {formatDateTime(u.activeBan.bannedUntil, "tr")}
+                              {t("admin.users.banUntil", { date: formatDateTime(u.activeBan.bannedUntil, t.lang) })}
                             </p>
                           )}
                         </div>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-                          <CheckCircle2 size={12} /> Aktif
+                          <CheckCircle2 size={12} /> {t("admin.users.active")}
                         </span>
                       )}
                     </td>
                     <td className="px-4 py-3.5 text-xs text-slate-600 dark:text-slate-300">
-                      <p>{u.listingCount} ilan</p>
+                      <p>{t("admin.users.listingCount", { n: u.listingCount })}</p>
                       <p className={u.warningCount > 0 ? "font-semibold text-amber-600 dark:text-amber-400" : ""}>
-                        {u.warningCount} uyarı {u.openReportCount > 0 ? `· ${u.openReportCount} açık şikayet` : ""}
+                        {t("admin.users.warningCount", { n: u.warningCount })}{" "}
+                        {u.openReportCount > 0 ? `· ${t("admin.users.openReportsCount", { n: u.openReportCount })}` : ""}
                       </p>
                     </td>
                     <td className="px-4 py-3.5 text-right">
                       <div className="inline-flex flex-wrap justify-end gap-1.5">
                         <button type="button" onClick={() => setDetailId(u.id)} className="btn-secondary btn-sm">
-                          <Eye size={13} /> Detay
+                          <Eye size={13} /> {t("admin.users.detail")}
                         </button>
                         {u.activeBan ? (
                           <button
@@ -272,7 +282,7 @@ export default function AdminUsers() {
                             onClick={() => handleUnban(u.id, u.name)}
                             className="btn-primary btn-sm"
                           >
-                            <Unlock size={13} /> Ban Kaldır
+                            <Unlock size={13} /> {t("admin.users.unban")}
                           </button>
                         ) : (
                           u.role !== "ADMIN" && (
@@ -289,7 +299,7 @@ export default function AdminUsers() {
                               }
                               className="btn-danger btn-sm"
                             >
-                              <Ban size={13} /> Uyarı / Ban
+                              <Ban size={13} /> {t("admin.listings.warnBan")}
                             </button>
                           )
                         )}
@@ -310,7 +320,7 @@ export default function AdminUsers() {
         open={detailId !== null}
         onClose={() => setDetailId(null)}
         wide
-        title={detail ? `Kullanıcı Detayı: ${detail.name} (#${detail.id})` : "Kullanıcı Yükleniyor..."}
+        title={detail ? t("admin.users.detailTitle", { name: detail.name, id: detail.id }) : t("admin.users.loading")}
       >
         {loadingDetail || !detail ? (
           <div className="flex justify-center py-14 text-brand-600">
@@ -323,7 +333,8 @@ export default function AdminUsers() {
               <div>
                 <p className="font-bold text-slate-900 dark:text-white">{detail.name}</p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {detail.email} {detail.phone ? `· ${detail.phone}` : ""} · Kayıt: {formatDateTime(detail.createdAt, "tr")}
+                  {detail.email} {detail.phone ? `· ${detail.phone}` : ""} ·{" "}
+                  {t("admin.users.registeredAt", { date: formatDateTime(detail.createdAt, t.lang) })}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -334,7 +345,7 @@ export default function AdminUsers() {
                     onClick={() => handleUnban(detail.id, detail.name)}
                     className="btn-primary btn-sm"
                   >
-                    <Unlock size={14} /> Banı Kaldır
+                    <Unlock size={14} /> {t("admin.users.unbanAction")}
                   </button>
                 ) : (
                   detail.role !== "ADMIN" && (
@@ -352,7 +363,7 @@ export default function AdminUsers() {
                         }
                         className="btn-secondary btn-sm"
                       >
-                        <AlertTriangle size={14} /> Uyarı Ver
+                        <AlertTriangle size={14} /> {t("admin.users.warn")}
                       </button>
                       <button
                         type="button"
@@ -367,7 +378,7 @@ export default function AdminUsers() {
                         }
                         className="btn bg-red-600 px-3 py-1.5 text-xs text-white hover:bg-red-700"
                       >
-                        <Ban size={14} /> Banla
+                        <Ban size={14} /> {t("admin.users.ban")}
                       </button>
                     </>
                   )
@@ -378,7 +389,10 @@ export default function AdminUsers() {
             {detail.activeBan && (
               <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200">
                 <p className="font-bold">
-                  Aktif Ban: {detail.activeBan.isPermanent ? "Kalıcı (Perma)" : `Bitiş: ${formatDateTime(detail.activeBan.bannedUntil!, "tr")}`}
+                  {t("admin.users.activeBanLabel")}{" "}
+                  {detail.activeBan.isPermanent
+                    ? t("admin.users.permanent")
+                    : t("admin.users.banUntil", { date: formatDateTime(detail.activeBan.bannedUntil!, t.lang) })}
                 </p>
                 <p className="mt-1 text-xs">{detail.activeBan.reason}</p>
               </div>
@@ -387,11 +401,11 @@ export default function AdminUsers() {
             {/* Sanction History */}
             <div>
               <h3 className="mb-2 text-sm font-bold text-slate-900 dark:text-white">
-                Ceza & Uyarı Sicili ({detail.sanctions.length})
+                {t("admin.users.sanctionHistory", { n: detail.sanctions.length })}
               </h3>
               {detail.sanctions.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500 dark:border-slate-800">
-                  Bu kullanıcının hiç uyarısı veya ban kaydı yok.
+                  {t("admin.users.noSanctions")}
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -408,23 +422,24 @@ export default function AdminUsers() {
                           >
                             {s.type === "BAN"
                               ? s.isPermanent
-                                ? "PERMA BAN"
-                                : `${s.durationDays} GÜN BAN`
-                              : "UYARI"}
+                                ? t("admin.users.permaBanBadge")
+                                : t("admin.users.daysBanBadge", { n: s.durationDays ?? 0 })
+                              : t("admin.users.warningBadge")}
                           </span>
-                          <span className="text-slate-500">Kaynak: {s.sourceType}</span>
+                          <span className="text-slate-500">{t("admin.users.sourceLabel", { source: s.sourceType })}</span>
                           {s.revokedAt && (
                             <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                              Kaldırıldı
+                              {t("admin.users.revoked")}
                             </span>
                           )}
                         </div>
-                        <span className="text-slate-400">{formatDateTime(s.createdAt, "tr")}</span>
+                        <span className="text-slate-400">{formatDateTime(s.createdAt, t.lang)}</span>
                       </div>
                       <p className="mt-1.5 text-sm text-slate-800 dark:text-slate-200">{s.reason}</p>
                       <p className="mt-1 text-[11px] text-slate-400">
-                        Uygulayan: {s.createdBy.name} ({s.createdBy.email})
-                        {s.revokedBy && ` · Kaldıran: ${s.revokedBy.name} (${s.revokeReason || ""})`}
+                        {t("admin.users.issuedBy", { name: s.createdBy.name, email: s.createdBy.email })}
+                        {s.revokedBy &&
+                          ` · ${t("admin.users.revokedBy", { name: s.revokedBy.name })}${s.revokeReason ? ` (${s.revokeReason})` : ""}`}
                       </p>
                     </div>
                   ))}
@@ -435,19 +450,23 @@ export default function AdminUsers() {
             {/* User Listings */}
             <div>
               <h3 className="mb-2 text-sm font-bold text-slate-900 dark:text-white">
-                İlanları ({detail.listings.length})
+                {t("admin.users.listingsHeading", { n: detail.listings.length })}
               </h3>
               {detail.listings.length === 0 ? (
-                <p className="text-xs text-slate-500">İlan yok.</p>
+                <p className="text-xs text-slate-500">{t("admin.users.noListings")}</p>
               ) : (
                 <div className="max-h-44 space-y-1.5 overflow-y-auto">
                   {detail.listings.map((l) => (
                     <div key={l.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-800">
                       <span className="truncate font-medium text-slate-800 dark:text-slate-200">
-                        #{l.id} {l.title} ({formatPrice(l.price, "tr")})
+                        #{l.id} {l.title} ({formatPrice(l.price, t.lang)})
                       </span>
                       <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 font-semibold dark:bg-slate-800">
-                        {l.status}
+                        {l.status === "APPROVED"
+                          ? t("admin.listings.status.approved")
+                          : l.status === "PENDING"
+                          ? t("admin.listings.status.pending")
+                          : t("admin.listings.status.rejected")}
                       </span>
                     </div>
                   ))}
@@ -458,17 +477,17 @@ export default function AdminUsers() {
             {/* Recent Sent Messages */}
             <div>
               <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-white">
-                <MessageCircle size={15} /> Son Gönderdiği Mesajlar ({detail.recentSentMessages.length})
+                <MessageCircle size={15} /> {t("admin.users.recentMessages", { n: detail.recentSentMessages.length })}
               </h3>
               {detail.recentSentMessages.length === 0 ? (
-                <p className="text-xs text-slate-500">Gönderilmiş mesaj yok.</p>
+                <p className="text-xs text-slate-500">{t("admin.users.noMessages")}</p>
               ) : (
                 <div className="max-h-48 space-y-1.5 overflow-y-auto">
                   {detail.recentSentMessages.map((m) => (
                     <div key={m.id} className="rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-800">
                       <div className="flex justify-between text-[11px] text-slate-400">
-                        <span>Alıcı: {m.receiver.name}</span>
-                        <span>{formatDateTime(m.createdAt, "tr")}</span>
+                        <span>{t("admin.users.recipient", { name: m.receiver.name })}</span>
+                        <span>{formatDateTime(m.createdAt, t.lang)}</span>
                       </div>
                       <p className="mt-0.5 text-slate-700 dark:text-slate-200">{m.content}</p>
                     </div>

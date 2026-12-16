@@ -3,6 +3,7 @@ import { Navigate, useLocation } from "react-router-dom";
 import toast from "react-hot-toast";
 import { AdminAccount } from "./types";
 import { ADMIN_TOKEN_KEY, ADMIN_USER_KEY } from "./adminApi";
+import { useT } from "./i18n";
 
 interface AdminAuthValue {
   admin: AdminAccount | null;
@@ -24,15 +25,16 @@ function readStoredAdmin(): AdminAccount | null {
 
 export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const [admin, setAdmin] = useState<AdminAccount | null>(readStoredAdmin);
+  const t = useT();
 
   useEffect(() => {
     const onExpired = () => {
       setAdmin(null);
-      toast("Admin oturumunuz sona erdi, lütfen tekrar giriş yapın.", { icon: "🔒" });
+      toast(t("admin.sessionExpired"), { icon: "🔒" });
     };
     window.addEventListener("admin:expired", onExpired);
     return () => window.removeEventListener("admin:expired", onExpired);
-  }, []);
+  }, [t]);
 
   const value: AdminAuthValue = {
     admin,

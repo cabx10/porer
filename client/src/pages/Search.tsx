@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowUpDown, ChevronLeft, ChevronRight, LayoutGrid, Map as MapIcon, MapPin, SearchX, SlidersHorizontal, X } from "lucide-react";
+import toast from "react-hot-toast";
 import { api } from "../api";
 import { Listing, ListingPage } from "../types";
 import { useT, formatPrice } from "../i18n";
@@ -84,16 +85,16 @@ function RangeInputs({
   suffix: string;
 }) {
   const input = (value: string, onChange: (v: string) => void, placeholder: string) => (
-    <div className="relative flex-1">
+    <div className="relative flex-1 min-w-0">
       <input
-        className="input pr-8"
+        className="input px-2.5 pr-7"
         type="number"
         min={0}
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
-      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">
+      <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400">
         {suffix}
       </span>
     </div>
@@ -151,6 +152,14 @@ function FilterPanel({
     <form
       onSubmit={(e) => {
         e.preventDefault();
+        if (f.minPrice && f.maxPrice && Number(f.minPrice) > Number(f.maxPrice)) {
+          toast.error(t("filter.invalidPriceRange"));
+          return;
+        }
+        if (f.minArea && f.maxArea && Number(f.minArea) > Number(f.maxArea)) {
+          toast.error(t("filter.invalidAreaRange"));
+          return;
+        }
         const parsed = parseRoomInput(roomInput);
         const finalRooms = Array.from(new Set([...selectedRooms, ...parsed]));
         onApply({ ...f, rooms: finalRooms.join(",") });

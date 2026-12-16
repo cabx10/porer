@@ -4,6 +4,7 @@ import { prisma } from "./db";
 import { getUser, requireAuth } from "./auth";
 import { AppError, asyncHandler, parsePositiveInt } from "./middleware/errorHandler";
 import { AppointmentEmailKind, getEmailProvider } from "./providers/email";
+import { getActiveBanForUser } from "./sanctions";
 
 export const appointmentsRouter = Router();
 
@@ -273,10 +274,24 @@ appointmentsRouter.post(
         if (!requestedSeekerId || requestedSeekerId === userId) {
           throw new AppError(400, "Cannot request viewing for your own listing");
         }
-        const seeker = await tx.user.findUnique({ where: { id: requestedSeekerId }, select: { id: true } });
+        const seeker = await tx.user.findUnique({
+          where: { id: requestedSeekerId },
+          select: { id: true, isPermanentlyBanned: true, bannedUntil: true, banReason: true },
+        });
         if (!seeker) throw new AppError(404, "Recipient user not found");
+        if (getActiveBanForUser(seeker)) {
+          throw new AppError(403, "Bu hesap askıya alındığı için randevu gönderilemez.", "RECIPIENT_BANNED");
+        }
         seekerId = requestedSeekerId;
         targetReceiverId = requestedSeekerId;
+      } else {
+        const owner = await tx.user.findUnique({
+          where: { id: listing.ownerId },
+          select: { id: true, isPermanentlyBanned: true, bannedUntil: true, banReason: true },
+        });
+        if (getActiveBanForUser(owner)) {
+          throw new AppError(403, "Bu hesap askıya alındığı için randevu gönderilemez.", "RECIPIENT_BANNED");
+        }
       }
 
       const conflict = await findApprovedConflict(tx, listingId, when);

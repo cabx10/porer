@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useT } from "../../i18n";
 
 interface Props {
   page: number;
@@ -21,6 +22,7 @@ function visiblePages(page: number, pages: number): (number | "gap")[] {
 }
 
 export default function AdminPagination({ page, pages, total, onChange }: Props) {
+  const t = useT();
   if (pages <= 1) return null;
 
   const go = (p: number) => {
@@ -31,7 +33,7 @@ export default function AdminPagination({ page, pages, total, onChange }: Props)
   return (
     <nav className="flex flex-wrap items-center justify-between gap-3 pt-2">
       <span className="text-xs text-slate-500 dark:text-slate-400">
-        Toplam {total} kayıt · Sayfa {page} / {pages}
+        {t("admin.pagination.summary", { total, page, pages })}
       </span>
       <div className="flex items-center gap-1">
         <button
@@ -39,9 +41,9 @@ export default function AdminPagination({ page, pages, total, onChange }: Props)
           className="btn-secondary btn-sm h-9"
           disabled={page <= 1}
           onClick={() => go(page - 1)}
-          aria-label="Önceki sayfa"
+          aria-label={t("admin.pagination.prevAria")}
         >
-          <ChevronLeft size={16} /> Önceki
+          <ChevronLeft size={16} /> {t("admin.pagination.prev")}
         </button>
         {visiblePages(page, pages).map((p, i) =>
           p === "gap" ? (
@@ -69,9 +71,9 @@ export default function AdminPagination({ page, pages, total, onChange }: Props)
           className="btn-secondary btn-sm h-9"
           disabled={page >= pages}
           onClick={() => go(page + 1)}
-          aria-label="Sonraki sayfa"
+          aria-label={t("admin.pagination.nextAria")}
         >
-          Sonraki <ChevronRight size={16} />
+          {t("admin.pagination.next")} <ChevronRight size={16} />
         </button>
       </div>
     </nav>

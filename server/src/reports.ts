@@ -2,7 +2,7 @@ import { Router } from "express";
 import { prisma } from "./db";
 import { getUser, requireAuth } from "./auth";
 import { AppError, asyncHandler, parsePositiveInt } from "./middleware/errorHandler";
-import { notifyAdminsByEmail } from "./sanctions";
+import { emitAdminEvent, notifyAdminsByEmail } from "./sanctions";
 
 export const reportsRouter = Router();
 
@@ -72,6 +72,14 @@ reportsRouter.post(
         adminPath: "/admin/reports",
         excludeUserId: reporterId,
       });
+      emitAdminEvent(req.app.get("io"), {
+        type: "report_created",
+        scope: "reports",
+        entityId: report.id,
+        actorName: reporter.name,
+        title: listing.title,
+        notify: true,
+      });
       return res.status(201).json(reportPayload);
     }
 
@@ -127,6 +135,13 @@ reportsRouter.post(
       detail: details ? `${reason}\n${details}` : reason,
       adminPath: "/admin/reports",
       excludeUserId: reporterId,
+    });
+    emitAdminEvent(req.app.get("io"), {
+      type: "report_created",
+      scope: "reports",
+      entityId: report.id,
+      actorName: reporter.name,
+      notify: true,
     });
 
     res.status(201).json(reportPayload);

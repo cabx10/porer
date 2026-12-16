@@ -2,27 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ChevronDown, LayoutDashboard, LifeBuoy, LogOut, MessageCircle, Plus, Search, UserRound } from "lucide-react";
 import Logo from "./Logo";
+import LangSwitch from "./LangSwitch";
 import { useAuth } from "../auth";
-import { useLang, useT } from "../i18n";
+import { useT } from "../i18n";
 import { useUnreadMessages } from "../socket";
 import { ThemeToggle } from "../theme";
-
-function LangSwitch() {
-  const { lang, setLang } = useLang();
-  return (
-    <div className="flex rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 text-xs font-semibold">
-      {(["tr", "en"] as const).map((l) => (
-        <button
-          key={l}
-          onClick={() => setLang(l)}
-          className={`rounded-md px-2 py-1 uppercase transition ${lang === l ? "bg-white dark:bg-slate-900 text-brand-800 dark:text-brand-200 shadow-sm" : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100"}`}
-        >
-          {l}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function UnreadBadge({ count }: { count: number }) {
   if (count <= 0) return null;
