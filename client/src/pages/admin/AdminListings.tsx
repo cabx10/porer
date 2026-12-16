@@ -3,8 +3,9 @@ import { useSearchParams } from "react-router-dom";
 import { AlertTriangle, Ban, Check, Eye, ImageOff, Search, Trash2, X } from "lucide-react";
 import toast from "react-hot-toast";
 import { adminApi } from "../../adminApi";
+import { useAdminLiveRefresh } from "../../adminSocket";
 import { ActiveBanInfo, ListingModerationStatus } from "../../types";
-import { formatDateTime, formatPrice } from "../../i18n";
+import { formatDateTime, formatPrice, useT } from "../../i18n";
 import { Field, Modal, PageLoader, Spinner } from "../../components/ui";
 import SanctionActionModal, { SanctionTarget } from "./SanctionActionModal";
 import AdminPagination from "./AdminPagination";
@@ -46,6 +47,7 @@ interface ListingsResponse {
 }
 
 export default function AdminListings() {
+  const t = useT();
   const [params, setParams] = useSearchParams();
   const status = (params.get("status") || "PENDING").toUpperCase();
   const [search, setSearch] = useState("");
@@ -74,13 +76,15 @@ export default function AdminListings() {
     load();
   }, [status, page]);
 
+  useAdminLiveRefresh(["listings", "users"], load);
+
   const notifySidebar = () => window.dispatchEvent(new Event("admin:refresh-counts"));
 
   const approve = async (item: AdminListingItem) => {
     setBusyId(item.id);
     try {
       await adminApi(`/listings/${item.id}/approve`, { method: "PATCH" });
-      toast.success(`#${item.id} onaylandı ve yayına alındı.`);
+      toast.success(t("admin.listings.toastApproved", { id: item.id }));
       setPreview(null);
       load();
       notifySidebar();
@@ -95,7 +99,7 @@ export default function AdminListings() {
     e.preventDefault();
     if (!rejectTarget) return;
     if (rejectReason.trim().length < 3) {
-      toast.error("Red sebebi en az 3 karakter olmalıdır.");
+      toast.error(t("admin.listings.toastRejectMin"));
       return;
     }
     setBusyId(rejectTarget.id);
@@ -104,7 +108,7 @@ export default function AdminListings() {
         method: "PATCH",
         body: { reason: rejectReason.trim() },
       });
-      toast.success(`#${rejectTarget.id} reddedildi.`);
+      toast.success(t("admin.listings.toastRejected", { id: rejectTarget.id }));
       setRejectTarget(null);
       setRejectReason("");
       setPreview(null);
@@ -118,11 +122,11 @@ export default function AdminListings() {
   };
 
   const removeListing = async (item: AdminListingItem) => {
-    if (!window.confirm(`#${item.id} "${item.title}" ilanını kalıcı olarak silmek istiyor musunuz?`)) return;
+    if (!window.confirm(t("admin.listings.confirmDelete", { id: item.id, title: item.title }))) return;
     setBusyId(item.id);
     try {
       await adminApi(`/listings/${item.id}`, { method: "DELETE" });
-      toast.success(`#${item.id} silindi.`);
+      toast.success(t("admin.listings.toastDeleted", { id: item.id }));
       setPreview(null);
       load();
       notifySidebar();
@@ -136,20 +140,18 @@ export default function AdminListings() {
   if (!data) return <PageLoader />;
 
   const tabs = [
-    { id: "PENDING", label: "Onay Bekleyen", count: data.counts.pending },
-    { id: "APPROVED", label: "Yayında", count: data.counts.approved },
-    { id: "REJECTED", label: "Reddedilen", count: data.counts.rejected },
-    { id: "ALL", label: "Tümü", count: data.counts.pending + data.counts.approved + data.counts.rejected },
+    { id: "PENDING", label: t("admin.listings.tab.pending"), count: data.counts.pending },
+    { id: "APPROVED", label: t("admin.listings.tab.approved"), count: data.counts.approved },
+    { id: "REJECTED", label: t("admin.listings.tab.rejected"), count: data.counts.rejected },
+    { id: "ALL", label: t("admin.listings.tab.all"), count: data.counts.pending + data.counts.approved + data.counts.rejected },
   ];
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">İlan Onayları</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Yeni veya düzenlenen ilanlar onayınız olmadan yayına alınmaz.
-          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{t("admin.listings.title")}</h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{t("admin.listings.subtitle")}</p>
         </div>
 
         <form
@@ -164,13 +166,13 @@ export default function AdminListings() {
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               className="input w-64 pl-9"
-              placeholder="Başlık, ilçe, ilan #ID veya kullanıcı..."
+              placeholder={t("admin.listings.searchPlaceholder")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
           <button type="submit" className="btn-secondary">
-            Ara
+            {t("admin.listings.searchBtn")}
           </button>
         </form>
       </div>
@@ -204,7 +206,7 @@ export default function AdminListings() {
 
       {data.items.length === 0 ? (
         <div className="card p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-          Bu filtrede gösterilecek ilan bulunmuyor.
+          {t("admin.listings.empty")}
         </div>
       ) : (
         <div className="space-y-3">
@@ -236,41 +238,50 @@ export default function AdminListings() {
                         : "bg-red-50 text-red-700 ring-red-200 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-500/30"
                     }`}
                   >
-                    {item.status === "APPROVED" ? "Yayında" : item.status === "PENDING" ? "Onay Bekliyor" : "Reddedildi"}
+                    {item.status === "APPROVED"
+                      ? t("admin.listings.status.approved")
+                      : item.status === "PENDING"
+                      ? t("admin.listings.status.pending")
+                      : t("admin.listings.status.rejected")}
                   </span>
                   <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                    {item.type === "HOME" ? "Konut" : "İşyeri"}
+                    {item.type === "HOME" ? t("admin.listings.type.home") : t("admin.listings.type.office")}
                   </span>
                   {item.owner.activeBan && (
                     <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                      Sahibi Banlı (Gizli)
+                      {t("admin.listings.ownerBanned")}
                     </span>
                   )}
                 </div>
 
                 <h3 className="line-clamp-1 text-base font-bold text-slate-900 dark:text-white">{item.title}</h3>
                 <p className="text-sm text-slate-600 dark:text-slate-300">
-                  <b>{formatPrice(item.price, "tr")}/ay</b> · {item.area} m² · {item.rooms} oda ·{" "}
+                  <b>
+                    {formatPrice(item.price, t.lang)}
+                    {t("admin.listings.perMonth")}
+                  </b>{" "}
+                  · {item.area} m² · {t("admin.listings.rooms", { n: item.rooms })} ·{" "}
                   {[item.neighborhood, item.district, item.city].filter(Boolean).join(", ")}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  İlan sahibi: <b>{item.owner.name}</b> ({item.owner.email}) · {formatDateTime(item.createdAt, "tr")}
+                  {t("admin.listings.ownerLabel")} <b>{item.owner.name}</b> ({item.owner.email}) ·{" "}
+                  {formatDateTime(item.createdAt, t.lang)}
                   {item.owner.warningCount > 0 && (
                     <span className="ml-2 font-semibold text-amber-600 dark:text-amber-400">
-                      · {item.owner.warningCount} uyarı
+                      · {t("admin.listings.warningsCount", { n: item.owner.warningCount })}
                     </span>
                   )}
                 </p>
                 {item.rejectionReason && (
                   <p className="rounded-lg bg-red-50 px-2.5 py-1.5 text-xs text-red-700 dark:bg-red-950/30 dark:text-red-300">
-                    <b>Red sebebi:</b> {item.rejectionReason}
+                    <b>{t("admin.listings.rejectionReason")}</b> {item.rejectionReason}
                   </p>
                 )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2 lg:flex-col lg:items-stretch">
                 <button type="button" onClick={() => setPreview(item)} className="btn-secondary btn-sm">
-                  <Eye size={14} /> İncele
+                  <Eye size={14} /> {t("admin.listings.inspect")}
                 </button>
                 {item.status !== "APPROVED" && (
                   <button
@@ -279,7 +290,7 @@ export default function AdminListings() {
                     onClick={() => approve(item)}
                     className="btn-primary btn-sm"
                   >
-                    {busyId === item.id ? <Spinner className="h-3.5 w-3.5" /> : <Check size={14} />} Onayla
+                    {busyId === item.id ? <Spinner className="h-3.5 w-3.5" /> : <Check size={14} />} {t("admin.listings.approve")}
                   </button>
                 )}
                 {item.status !== "REJECTED" && (
@@ -292,7 +303,7 @@ export default function AdminListings() {
                     }}
                     className="btn-danger btn-sm"
                   >
-                    <X size={14} /> Reddet
+                    <X size={14} /> {t("admin.listings.reject")}
                   </button>
                 )}
                 {item.owner.role !== "ADMIN" && (
@@ -310,7 +321,7 @@ export default function AdminListings() {
                     }
                     className="btn-ghost btn-sm text-amber-700 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/30"
                   >
-                    <Ban size={14} /> Uyarı / Ban
+                    <Ban size={14} /> {t("admin.listings.warnBan")}
                   </button>
                 )}
               </div>
@@ -342,19 +353,22 @@ export default function AdminListings() {
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
-                <p className="text-[11px] text-slate-500">Fiyat</p>
-                <p className="font-bold text-slate-900 dark:text-white">{formatPrice(preview.price, "tr")}/ay</p>
+                <p className="text-[11px] text-slate-500">{t("admin.listings.field.price")}</p>
+                <p className="font-bold text-slate-900 dark:text-white">
+                  {formatPrice(preview.price, t.lang)}
+                  {t("admin.listings.perMonth")}
+                </p>
               </div>
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
-                <p className="text-[11px] text-slate-500">Alan</p>
+                <p className="text-[11px] text-slate-500">{t("admin.listings.field.area")}</p>
                 <p className="font-bold text-slate-900 dark:text-white">{preview.area} m²</p>
               </div>
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
-                <p className="text-[11px] text-slate-500">Oda</p>
+                <p className="text-[11px] text-slate-500">{t("admin.listings.field.rooms")}</p>
                 <p className="font-bold text-slate-900 dark:text-white">{preview.rooms}</p>
               </div>
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
-                <p className="text-[11px] text-slate-500">Konum</p>
+                <p className="text-[11px] text-slate-500">{t("admin.listings.field.location")}</p>
                 <p className="truncate font-bold text-slate-900 dark:text-white">
                   {preview.district || preview.city}
                 </p>
@@ -362,13 +376,13 @@ export default function AdminListings() {
             </div>
 
             <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Açıklama</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t("admin.listings.field.description")}</p>
               <p className="mt-1.5 whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-200">
-                {preview.description || "(Açıklama yok)"}
+                {preview.description || t("admin.listings.noDescription")}
               </p>
               {preview.address && (
                 <p className="mt-2 text-xs text-slate-500">
-                  <b>Adres:</b> {preview.address} ({preview.neighborhood}, {preview.district}, {preview.city})
+                  <b>{t("admin.listings.address")}</b> {preview.address} ({preview.neighborhood}, {preview.district}, {preview.city})
                 </p>
               )}
             </div>
@@ -381,7 +395,7 @@ export default function AdminListings() {
                   disabled={busyId === preview.id}
                   className="btn-ghost btn-sm text-red-600"
                 >
-                  <Trash2 size={14} /> İlanı Kalıcı Sil
+                  <Trash2 size={14} /> {t("admin.listings.deletePermanent")}
                 </button>
                 {preview.owner.role !== "ADMIN" && (
                   <button
@@ -398,7 +412,7 @@ export default function AdminListings() {
                     }
                     className="btn-secondary btn-sm"
                   >
-                    <AlertTriangle size={14} /> Sahibine Uyarı / Ban
+                    <AlertTriangle size={14} /> {t("admin.listings.warnBanOwner")}
                   </button>
                 )}
               </div>
@@ -412,7 +426,7 @@ export default function AdminListings() {
                     }}
                     className="btn-danger"
                   >
-                    <X size={15} /> Reddet
+                    <X size={15} /> {t("admin.listings.reject")}
                   </button>
                 )}
                 {preview.status !== "APPROVED" && (
@@ -422,7 +436,7 @@ export default function AdminListings() {
                     onClick={() => approve(preview)}
                     className="btn-primary"
                   >
-                    <Check size={15} /> Onayla ve Yayınla
+                    <Check size={15} /> {t("admin.listings.approvePublish")}
                   </button>
                 )}
               </div>
@@ -435,13 +449,13 @@ export default function AdminListings() {
       <Modal
         open={rejectTarget !== null}
         onClose={() => setRejectTarget(null)}
-        title={`#${rejectTarget?.id ?? ""} İlanını Reddet`}
+        title={t("admin.listings.rejectModalTitle", { id: rejectTarget?.id ?? "" })}
       >
         <form onSubmit={submitReject} className="space-y-4 p-5">
-          <Field label="Red Sebebi (ilan sahibine gösterilecek)">
+          <Field label={t("admin.listings.rejectReasonLabel")}>
             <textarea
               className="input min-h-[100px] resize-y"
-              placeholder="Örn. Yasaklı içerik / eksik veya yanıltıcı fotoğraf / iletişim bilgisi ihlali..."
+              placeholder={t("admin.listings.rejectReasonPlaceholder")}
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
               maxLength={1000}
@@ -450,10 +464,10 @@ export default function AdminListings() {
           </Field>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setRejectTarget(null)} className="btn-secondary">
-              Vazgeç
+              {t("admin.listings.cancel")}
             </button>
             <button type="submit" disabled={busyId !== null} className="btn bg-red-600 text-white hover:bg-red-700">
-              {busyId !== null && <Spinner className="h-4 w-4" />} Reddet
+              {busyId !== null && <Spinner className="h-4 w-4" />} {t("admin.listings.reject")}
             </button>
           </div>
         </form>

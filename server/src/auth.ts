@@ -24,7 +24,7 @@ import {
 import { getEmailProvider } from "./providers/email";
 import { getSmsProvider } from "./providers/sms";
 import { isConfigAdminEmail } from "./adminEmails";
-import { buildBannedErrorPayload, getActiveBanForUser } from "./sanctions";
+import { buildBannedErrorPayload, emitAdminEvent, getActiveBanForUser } from "./sanctions";
 
 const SECRET = process.env.JWT_SECRET || "dev-secret";
 export type AuthUser = { id: number; role?: string };
@@ -485,6 +485,13 @@ authRouter.post(
 
       await tx.pendingRegistration.delete({ where: { id: pending.id } });
       return created;
+    });
+
+    emitAdminEvent(req.app.get("io"), {
+      type: "user_created",
+      scope: "users",
+      entityId: user.id,
+      actorName: user.name,
     });
 
     res.status(201).json(issue(user));

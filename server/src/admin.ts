@@ -12,6 +12,7 @@ import {
   ALLOWED_BAN_DURATIONS,
   buildBannedErrorPayload,
   createAuditLog,
+  emitAdminEvent,
   getActiveBanForUser,
 } from "./sanctions";
 import { AppError, asyncHandler, parsePositiveInt } from "./middleware/errorHandler";
@@ -29,6 +30,24 @@ function parsePagination(query: Record<string, unknown>, defaultLimit = 20, maxL
   const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
   const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, maxLimit) : defaultLimit;
   return { page, limit, skip: (page - 1) * limit };
+}
+
+function notifyConversationPeersOfBanChange(io: SocketServer | undefined, targetUserId: number, isBanned: boolean) {
+  if (!io) return;
+  void (async () => {
+    const msgs = await prisma.message.findMany({
+      where: { OR: [{ senderId: targetUserId }, { receiverId: targetUserId }] },
+      select: { senderId: true, receiverId: true },
+    });
+    const peerIds = new Set<number>();
+    for (const m of msgs) {
+      const peerId = m.senderId === targetUserId ? m.receiverId : m.senderId;
+      if (peerId !== targetUserId) peerIds.add(peerId);
+    }
+    for (const peerId of peerIds) {
+      io.to("user_" + peerId).emit("user_ban_status_changed", { userId: targetUserId, isBanned });
+    }
+  })().catch((err) => console.error("[SOCKET] Failed to notify peers of ban status change:", err));
 }
 
 // ==========================================
@@ -268,6 +287,12 @@ adminRouter.patch(
         .catch((err) => console.error("[EMAIL] Listing approved notification failed:", err));
     }
 
+    emitAdminEvent(req.app.get("io"), {
+      type: "listing_updated",
+      scope: "listings",
+      entityId: listingId,
+    });
+
     res.json(updated);
   })
 );
@@ -322,6 +347,12 @@ adminRouter.patch(
         })
         .catch((err) => console.error("[EMAIL] Listing rejected notification failed:", err));
     }
+
+    emitAdminEvent(req.app.get("io"), {
+      type: "listing_updated",
+      scope: "listings",
+      entityId: listingId,
+    });
 
     res.json(updated);
   })
@@ -380,6 +411,12 @@ adminRouter.delete(
         })
         .catch((err) => console.error("[EMAIL] Listing deleted notification failed:", err));
     }
+
+    emitAdminEvent(req.app.get("io"), {
+      type: "listing_updated",
+      scope: "listings",
+      entityId: listingId,
+    });
 
     res.json({ ok: true });
   })
@@ -628,6 +665,12 @@ adminRouter.post(
         .catch((err) => console.error("[EMAIL] Warning notification failed:", err));
     }
 
+    emitAdminEvent(io, {
+      type: "user_sanctioned",
+      scope: "users",
+      entityId: targetUserId,
+    });
+
     res.status(201).json(sanction);
   })
 );
@@ -719,7 +762,9 @@ adminRouter.post(
       io.to("user_" + targetUserId).emit("account_banned", payload);
       setTimeout(() => {
         io.in("user_" + targetUserId).disconnectSockets(true);
+        io.in("admin_" + targetUserId).disconnectSockets(true);
       }, 300);
+      notifyConversationPeersOfBanChange(io, targetUserId, true);
     }
 
     const durationLabel = isPermanent ? "Kalıcı (Perma)" : `${durationDaysRaw} gün`;
@@ -745,6 +790,12 @@ adminRouter.post(
         })
         .catch((err) => console.error("[EMAIL] Ban notification failed:", err));
     }
+
+    emitAdminEvent(io, {
+      type: "user_sanctioned",
+      scope: "users",
+      entityId: targetUserId,
+    });
 
     res.status(201).json({ sanction, activeBan });
   })
@@ -797,6 +848,14 @@ adminRouter.post(
       targetId: targetUserId,
       summary: `${target.name} (${target.email}) kullanıcısının banı kaldırıldı`,
       metadata: revokeReason ? { revokeReason } : undefined,
+    });
+
+    const io = req.app.get("io") as SocketServer | undefined;
+    notifyConversationPeersOfBanChange(io, targetUserId, false);
+    emitAdminEvent(io, {
+      type: "user_sanctioned",
+      scope: "users",
+      entityId: targetUserId,
     });
 
     if (target.email) {
@@ -918,6 +977,12 @@ adminRouter.patch(
       targetId: reportId,
       summary: `#${reportId} şikayet durumu "${status}" olarak güncellendi`,
       metadata: { status, resolutionNote },
+    });
+
+    emitAdminEvent(req.app.get("io"), {
+      type: "report_updated",
+      scope: "reports",
+      entityId: reportId,
     });
 
     res.json(updated);
@@ -1118,6 +1183,12 @@ adminRouter.post(
         .catch((err) => console.error("[EMAIL] Ticket reply notification failed:", err));
     }
 
+    emitAdminEvent(req.app.get("io"), {
+      type: "ticket_updated",
+      scope: "tickets",
+      entityId: ticketId,
+    });
+
     res.status(201).json({ message, status: nextStatus });
   })
 );
@@ -1149,6 +1220,12 @@ adminRouter.patch(
       targetType: "TICKET",
       targetId: ticketId,
       summary: `#${ticketId} destek talebi durumu "${status}" yapıldı`,
+    });
+
+    emitAdminEvent(req.app.get("io"), {
+      type: "ticket_updated",
+      scope: "tickets",
+      entityId: ticketId,
     });
 
     res.json(updated);
@@ -1237,6 +1314,12 @@ adminRouter.post(
       summary: `${updated.name} (${updated.email}) kullanıcısına admin yetkisi verildi`,
     });
 
+    emitAdminEvent(req.app.get("io"), {
+      type: "admin_changed",
+      scope: "admins",
+      entityId: updated.id,
+    });
+
     res.status(201).json({
       ...updated,
       isConfigAdmin: isConfigAdminEmail(updated.email),
@@ -1285,6 +1368,16 @@ adminRouter.delete(
       targetType: "ADMIN",
       targetId,
       summary: `${target.name} (${target.email}) kullanıcısının admin yetkisi kaldırıldı`,
+    });
+
+    const io = req.app.get("io") as SocketServer | undefined;
+    if (io) {
+      io.in("admin_" + targetId).disconnectSockets(true);
+    }
+    emitAdminEvent(io, {
+      type: "admin_changed",
+      scope: "admins",
+      entityId: targetId,
     });
 
     res.json({ ok: true });

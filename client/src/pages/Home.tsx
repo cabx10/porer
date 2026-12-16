@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, Building2, CalendarCheck, Check, ChevronDown, Home as HomeIcon, Map as MapIcon, MessageCircle, Search, Store } from "lucide-react";
+import toast from "react-hot-toast";
 import { api } from "../api";
 import { Listing, ListingPage, ListingType } from "../types";
 import { useT } from "../i18n";
@@ -49,10 +50,12 @@ function HeroSearch() {
   const navigate = useNavigate();
   const [type, setType] = useState<ListingType>("HOME");
   const [selectedDistricts, setSelectedDistricts] = useState<string[]>([]);
+  const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [selectedRooms, setSelectedRooms] = useState<string[]>([]);
   const [roomInput, setRoomInput] = useState("");
   const [minArea, setMinArea] = useState("");
+  const [maxArea, setMaxArea] = useState("");
 
   const [districtOpen, setDistrictOpen] = useState(false);
   const [roomsOpen, setRoomsOpen] = useState(false);
@@ -91,15 +94,25 @@ function HeroSearch() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (minPrice && maxPrice && Number(minPrice) > Number(maxPrice)) {
+      toast.error(t("filter.invalidPriceRange"));
+      return;
+    }
+    if (minArea && maxArea && Number(minArea) > Number(maxArea)) {
+      toast.error(t("filter.invalidAreaRange"));
+      return;
+    }
     const qs = new URLSearchParams({ type, city: CITY });
     if (selectedDistricts.length > 0) qs.set("district", selectedDistricts.join(","));
+    if (minPrice) qs.set("minPrice", minPrice);
     if (maxPrice) qs.set("maxPrice", maxPrice);
+    if (minArea) qs.set("minArea", minArea);
+    if (maxArea) qs.set("maxArea", maxArea);
     if (type === "HOME") {
       const parsedFromInput = parseRoomInput(roomInput);
       const allRooms = Array.from(new Set([...selectedRooms, ...parsedFromInput]));
       if (allRooms.length > 0) qs.set("rooms", allRooms.join(","));
     }
-    if (type === "OFFICE" && minArea) qs.set("minArea", minArea);
     navigate(`/search?${qs}`);
   };
 
@@ -118,10 +131,9 @@ function HeroSearch() {
 
   const allDistricts = Object.keys(locationData[CITY] ?? {});
 
-  const field = "flex flex-1 flex-col rounded-xl px-4 py-2.5 text-left transition hover:bg-slate-50 focus-within:bg-slate-50 dark:hover:bg-slate-800 dark:focus-within:bg-slate-800 w-full";
-  const label = "text-xs font-medium text-slate-500 dark:text-slate-400";
-  const control = "w-full bg-transparent text-[15px] font-medium text-slate-900 outline-none placeholder:font-normal placeholder:text-slate-400 dark:text-white dark:placeholder:text-slate-500";
-  const divider = <span className="hidden h-10 w-px bg-slate-200 dark:bg-slate-700 md:block" />;
+  const field = "flex flex-col rounded-xl border border-slate-200/80 bg-slate-50/60 px-3.5 py-2 text-left transition hover:border-slate-300 hover:bg-slate-50 focus-within:border-brand-400 focus-within:bg-white dark:border-slate-800 dark:bg-slate-800/50 dark:hover:border-slate-700 dark:hover:bg-slate-800 dark:focus-within:border-brand-500 dark:focus-within:bg-slate-900 w-full";
+  const label = "text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400";
+  const rangeInput = "w-full min-w-0 bg-transparent text-sm font-medium text-slate-900 outline-none placeholder:font-normal placeholder:text-slate-400 dark:text-white dark:placeholder:text-slate-500";
 
   return (
     <div>
@@ -144,9 +156,9 @@ function HeroSearch() {
           </button>
         ))}
       </div>
-      <form onSubmit={submit} className="relative z-30 flex flex-col gap-1 rounded-b-2xl rounded-tr-2xl bg-white p-2 shadow-2xl shadow-brand-950/30 dark:bg-slate-900 md:flex-row md:items-center">
+      <form onSubmit={submit} className="relative z-30 grid grid-cols-1 gap-2 rounded-b-2xl rounded-tr-2xl bg-white p-3 shadow-2xl shadow-brand-950/30 dark:bg-slate-900 sm:grid-cols-2">
         {/* Multi-district field */}
-        <div ref={districtRef} className={`relative flex-1 ${districtOpen ? "z-50" : "z-10"}`}>
+        <div ref={districtRef} className={`relative ${type === "OFFICE" ? "sm:col-span-2" : ""} ${districtOpen ? "z-50" : "z-10"}`}>
           <button
             type="button"
             onClick={() => {
@@ -156,8 +168,8 @@ function HeroSearch() {
             className={field}
           >
             <span className={label}>{t("hero.district")}</span>
-            <span className="flex items-center justify-between gap-1 w-full text-left">
-              <span className={`truncate text-[15px] font-medium ${selectedDistricts.length > 0 ? "text-slate-900 dark:text-white" : "text-slate-500 dark:text-slate-400"}`}>
+            <span className="mt-0.5 flex w-full items-center justify-between gap-1 text-left">
+              <span className={`truncate text-sm font-medium ${selectedDistricts.length > 0 ? "text-slate-900 dark:text-white" : "text-slate-500 dark:text-slate-400"}`}>
                 {selectedDistricts.length === 0
                   ? t("hero.allOf", { city: CITY })
                   : selectedDistricts.length === 1
@@ -220,19 +232,9 @@ function HeroSearch() {
           )}
         </div>
 
-        {divider}
-
-        {/* Max price */}
-        <label className={field}>
-          <span className={label}>{t("hero.maxRent")}</span>
-          <input className={control} type="number" min={0} placeholder={t("hero.any")} value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} />
-        </label>
-
-        {divider}
-
-        {/* Room presets + room input (for HOME) or Min area (for OFFICE) */}
-        {type === "HOME" ? (
-          <div ref={roomsRef} className={`relative flex-1 ${roomsOpen ? "z-50" : "z-10"}`}>
+        {/* Room presets + room input (for HOME) */}
+        {type === "HOME" && (
+          <div ref={roomsRef} className={`relative ${roomsOpen ? "z-50" : "z-10"}`}>
             <button
               type="button"
               onClick={() => {
@@ -242,8 +244,8 @@ function HeroSearch() {
               className={field}
             >
               <span className={label}>{t("filter.rooms")}</span>
-              <span className="flex items-center justify-between gap-1 w-full text-left">
-                <span className={`truncate text-[15px] font-medium ${(selectedRooms.length > 0 || roomInput.trim()) ? "text-slate-900 dark:text-white" : "text-slate-500 dark:text-slate-400"}`}>
+              <span className="mt-0.5 flex w-full items-center justify-between gap-1 text-left">
+                <span className={`truncate text-sm font-medium ${(selectedRooms.length > 0 || roomInput.trim()) ? "text-slate-900 dark:text-white" : "text-slate-500 dark:text-slate-400"}`}>
                   {roomSummary()}
                 </span>
                 <ChevronDown size={14} className={`shrink-0 text-slate-400 transition-transform ${roomsOpen ? "rotate-180" : ""}`} />
@@ -251,7 +253,7 @@ function HeroSearch() {
             </button>
 
             {roomsOpen && (
-              <div className="absolute top-full left-0 md:left-auto md:right-0 z-50 mt-2 w-72 sm:w-80 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+              <div className="absolute top-full left-0 sm:left-auto sm:right-0 z-50 mt-2 w-72 sm:w-80 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
                   <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                     {t("filter.roomPresets")}
@@ -315,13 +317,61 @@ function HeroSearch() {
               </div>
             )}
           </div>
-        ) : (
-          <label className={field}>
-            <span className={label}>{t("hero.minArea")}</span>
-            <input className={control} type="number" min={0} placeholder={t("hero.any")} value={minArea} onChange={(e) => setMinArea(e.target.value)} />
-          </label>
         )}
-        <button className="btn-primary h-14 rounded-xl px-8 text-base md:ml-1">
+
+        {/* Min - Max Price */}
+        <div className={field}>
+          <span className={label}>{t("hero.rentRange")}</span>
+          <div className="mt-0.5 flex items-center gap-2">
+            <input
+              className={rangeInput}
+              type="number"
+              min={0}
+              placeholder={t("filter.min")}
+              aria-label={t("filter.minPrice")}
+              value={minPrice}
+              onChange={(e) => setMinPrice(e.target.value)}
+            />
+            <span className="text-slate-300 dark:text-slate-600">–</span>
+            <input
+              className={rangeInput}
+              type="number"
+              min={0}
+              placeholder={t("filter.max")}
+              aria-label={t("filter.maxPrice")}
+              value={maxPrice}
+              onChange={(e) => setMaxPrice(e.target.value)}
+            />
+          </div>
+        </div>
+
+        {/* Min - Max Area (m²) */}
+        <div className={field}>
+          <span className={label}>{t("hero.areaRange")}</span>
+          <div className="mt-0.5 flex items-center gap-2">
+            <input
+              className={rangeInput}
+              type="number"
+              min={0}
+              placeholder={t("filter.min")}
+              aria-label={t("filter.minArea")}
+              value={minArea}
+              onChange={(e) => setMinArea(e.target.value)}
+            />
+            <span className="text-slate-300 dark:text-slate-600">–</span>
+            <input
+              className={rangeInput}
+              type="number"
+              min={0}
+              placeholder={t("filter.max")}
+              aria-label={t("filter.maxArea")}
+              value={maxArea}
+              onChange={(e) => setMaxArea(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <button className="btn-primary h-12 rounded-xl px-8 text-base sm:col-span-2">
           <Search size={19} /> {t("filter.search")}
         </button>
       </form>

@@ -2,7 +2,7 @@ import { Router } from "express";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { getUser, requireAuth, tryGetOptionalAuth } from "./auth";
-import { getActiveBanForUser, notActivelyBannedWhere, notifyAdminsByEmail } from "./sanctions";
+import { emitAdminEvent, getActiveBanForUser, notActivelyBannedWhere, notifyAdminsByEmail } from "./sanctions";
 import { AppError, asyncHandler, parsePositiveInt } from "./middleware/errorHandler";
 import {
   validateListingCreateInput,
@@ -269,6 +269,14 @@ listingsRouter.post(
         adminPath: "/admin/listings?status=PENDING",
         excludeUserId: userId,
       });
+      emitAdminEvent(req.app.get("io"), {
+        type: "listing_pending",
+        scope: "listings",
+        entityId: created.id,
+        actorName: owner.name,
+        title: created.title,
+        notify: true,
+      });
 
       res.status(201).json(listingPayload);
     } catch (err) {
@@ -292,6 +300,11 @@ listingsRouter.delete(
     }
 
     await prisma.listing.delete({ where: { id: listingId } });
+    emitAdminEvent(req.app.get("io"), {
+      type: "listing_updated",
+      scope: "listings",
+      entityId: listingId,
+    });
 
     // Delete photos after a delay to avoid breaking immediate reloads
     if (listing.photos && listing.photos.length > 0) {
@@ -363,6 +376,14 @@ listingsRouter.put(
         detail: `${updated.district ? `${updated.district}, ` : ""}${updated.city} · ${updated.price} ₺/ay · ${updated.area} m²`,
         adminPath: "/admin/listings?status=PENDING",
         excludeUserId: userId,
+      });
+      emitAdminEvent(req.app.get("io"), {
+        type: "listing_edited",
+        scope: "listings",
+        entityId: updated.id,
+        actorName: owner.name,
+        title: updated.title,
+        notify: true,
       });
 
       res.json(updatedPayload);

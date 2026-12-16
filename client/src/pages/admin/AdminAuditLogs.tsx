@@ -2,25 +2,26 @@ import { useCallback, useEffect, useState } from "react";
 import { ClipboardList, Search, Shield } from "lucide-react";
 import toast from "react-hot-toast";
 import { adminApi } from "../../adminApi";
+import { useAdminLiveRefresh } from "../../adminSocket";
 import { AdminAuditLogItem } from "../../types";
-import { formatDateTime } from "../../i18n";
+import { formatDateTime, useT } from "../../i18n";
 import { PageLoader } from "../../components/ui";
 import AdminPagination from "./AdminPagination";
 
-const ACTION_OPTIONS = [
-  { value: "ALL", label: "Tüm İşlemler" },
-  { value: "LISTING_APPROVED", label: "İlan Onayı" },
-  { value: "LISTING_REJECTED", label: "İlan Reddi" },
-  { value: "LISTING_DELETED", label: "İlan Silme" },
-  { value: "USER_WARNED", label: "Kullanıcı Uyarı" },
-  { value: "USER_BANNED", label: "Kullanıcı Ban" },
-  { value: "USER_UNBANNED", label: "Ban Kaldırma" },
-  { value: "TICKET_REPLIED", label: "Ticket Yanıtı" },
-  { value: "TICKET_STATUS_CHANGED", label: "Ticket Durumu" },
-  { value: "REPORT_UPDATED", label: "Şikayet Güncelleme" },
-  { value: "ADMIN_GRANTED", label: "Admin Yetkisi Verme" },
-  { value: "ADMIN_REVOKED", label: "Admin Yetkisi Kaldırma" },
-];
+const ACTION_VALUES = [
+  "ALL",
+  "LISTING_APPROVED",
+  "LISTING_REJECTED",
+  "LISTING_DELETED",
+  "USER_WARNED",
+  "USER_BANNED",
+  "USER_UNBANNED",
+  "TICKET_REPLIED",
+  "TICKET_STATUS_CHANGED",
+  "REPORT_UPDATED",
+  "ADMIN_GRANTED",
+  "ADMIN_REVOKED",
+] as const;
 
 interface AuditResponse {
   items: AdminAuditLogItem[];
@@ -30,6 +31,7 @@ interface AuditResponse {
 }
 
 export default function AdminAuditLogs() {
+  const t = useT();
   const [action, setAction] = useState("ALL");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -47,6 +49,8 @@ export default function AdminAuditLogs() {
     load();
   }, [action, page]);
 
+  useAdminLiveRefresh(["all"], load);
+
   if (!data) return <PageLoader />;
 
   return (
@@ -54,11 +58,9 @@ export default function AdminAuditLogs() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            <ClipboardList size={22} className="text-brand-600" /> Admin İşlem Kayıtları (Audit Log)
+            <ClipboardList size={22} className="text-brand-600" /> {t("admin.audit.title")}
           </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Tüm ilan onayları, ban/uyarı kararları, destek yanıtları ve yetki değişikliklerinin kronolojik kaydı.
-          </p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{t("admin.audit.subtitle")}</p>
         </div>
 
         <form
@@ -69,13 +71,17 @@ export default function AdminAuditLogs() {
           }}
           className="flex flex-wrap gap-2"
         >
-          <select className="input w-48" value={action} onChange={(e) => {
+          <select
+            className="input w-48"
+            value={action}
+            onChange={(e) => {
               setAction(e.target.value);
               setPage(1);
-            }}>
-            {ACTION_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
+            }}
+          >
+            {ACTION_VALUES.map((val) => (
+              <option key={val} value={val}>
+                {t(`admin.audit.action.${val}`)}
               </option>
             ))}
           </select>
@@ -83,20 +89,20 @@ export default function AdminAuditLogs() {
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               className="input w-56 pl-9"
-              placeholder="Özet veya admin ara..."
+              placeholder={t("admin.audit.searchPlaceholder")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
           <button type="submit" className="btn-secondary">
-            Filtrele
+            {t("admin.audit.filterBtn")}
           </button>
         </form>
       </div>
 
       <div className="card overflow-hidden">
         {data.items.length === 0 ? (
-          <p className="p-10 text-center text-sm text-slate-500">Kayıt bulunamadı.</p>
+          <p className="p-10 text-center text-sm text-slate-500">{t("admin.audit.empty")}</p>
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {data.items.map((log) => (
@@ -110,10 +116,10 @@ export default function AdminAuditLogs() {
                   </div>
                   <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                     <Shield size={11} /> {log.admin.name} ({log.admin.email})
-                    {log.targetId ? ` · Hedef: ${log.targetType} #${log.targetId}` : ""}
+                    {log.targetId ? ` · ${t("admin.audit.target", { type: log.targetType, id: log.targetId })}` : ""}
                   </p>
                 </div>
-                <span className="shrink-0 text-xs text-slate-400">{formatDateTime(log.createdAt, "tr")}</span>
+                <span className="shrink-0 text-xs text-slate-400">{formatDateTime(log.createdAt, t.lang)}</span>
               </div>
             ))}
           </div>

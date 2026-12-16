@@ -1,7 +1,7 @@
 import { Router, Request } from "express";
 import { prisma } from "./db";
 import { getUser, requireAuth } from "./auth";
-import { getActiveBanForUser, notifyAdminsByEmail, verifyBanAppealToken } from "./sanctions";
+import { emitAdminEvent, getActiveBanForUser, notifyAdminsByEmail, verifyBanAppealToken } from "./sanctions";
 import { AppError, asyncHandler, parsePositiveInt } from "./middleware/errorHandler";
 
 export const supportRouter = Router();
@@ -141,6 +141,14 @@ supportRouter.post(
         adminPath: "/admin/tickets",
         excludeUserId: userId,
       });
+      emitAdminEvent(req.app.get("io"), {
+        type: "ban_appeal",
+        scope: "tickets",
+        entityId: updated.id,
+        actorName: user.name,
+        title: updated.subject,
+        notify: true,
+      });
       return res.status(200).json(updated);
     }
 
@@ -176,6 +184,14 @@ supportRouter.post(
       detail: content,
       adminPath: "/admin/tickets",
       excludeUserId: userId,
+    });
+    emitAdminEvent(req.app.get("io"), {
+      type: "ban_appeal",
+      scope: "tickets",
+      entityId: created.id,
+      actorName: user.name,
+      title: created.subject,
+      notify: true,
     });
 
     res.status(201).json(created);
@@ -267,6 +283,14 @@ supportRouter.post(
       adminPath: "/admin/tickets",
       excludeUserId: userId,
     });
+    emitAdminEvent(req.app.get("io"), {
+      type: "ticket_created",
+      scope: "tickets",
+      entityId: ticket.id,
+      actorName: ticket.messages[0]?.sender?.name || undefined,
+      title: ticket.subject,
+      notify: true,
+    });
 
     res.status(201).json(ticket);
   })
@@ -342,6 +366,14 @@ supportRouter.post(
       detail: content,
       adminPath: "/admin/tickets",
       excludeUserId: userId,
+    });
+    emitAdminEvent(req.app.get("io"), {
+      type: ticket.category === "BAN_APPEAL" ? "ban_appeal" : "ticket_reply",
+      scope: "tickets",
+      entityId: ticket.id,
+      actorName: message.sender.name,
+      title: ticket.subject,
+      notify: true,
     });
 
     res.status(201).json(message);

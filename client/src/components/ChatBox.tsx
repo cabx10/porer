@@ -1,11 +1,11 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { CalendarClock, Check, Clock, Flag, SendHorizontal, X } from "lucide-react";
+import { Ban, CalendarClock, Check, Clock, Flag, SendHorizontal, X } from "lucide-react";
 import toast from "react-hot-toast";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { useSocket } from "../socket";
 import { useT, formatDateTime, formatTime } from "../i18n";
-import { Appointment, Message } from "../types";
+import { Appointment, ConversationMessagesResponse, Message } from "../types";
 import {
   AppointmentErr,
   getAppointmentError,
@@ -31,12 +31,14 @@ const isAppointmentMessage = (content: string) => APPOINTMENT_PREFIXES.some((p) 
 export default function ChatBox({
   listingId,
   otherUserId,
+  initialOtherUserBanned = false,
   onSent,
   onAppointmentChange,
   className = "",
 }: {
   listingId: number;
   otherUserId: number;
+  initialOtherUserBanned?: boolean;
   onSent?: () => void;
   onAppointmentChange?: () => void;
   className?: string;
@@ -45,6 +47,7 @@ export default function ChatBox({
   const { user } = useAuth();
   const socket = useSocket();
   const [messages, setMessages] = useState<Message[] | null>(null);
+  const [otherUserBanned, setOtherUserBanned] = useState<boolean>(initialOtherUserBanned);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -70,9 +73,20 @@ export default function ChatBox({
   }, [listingId, otherUserId]);
 
   useEffect(() => {
+    setOtherUserBanned(initialOtherUserBanned);
+  }, [initialOtherUserBanned]);
+
+  useEffect(() => {
     setMessages(null);
-    api<Message[]>(`/messages/${listingId}/${otherUserId}`)
-      .then(setMessages)
+    api<ConversationMessagesResponse | Message[]>(`/messages/${listingId}/${otherUserId}`)
+      .then((res) => {
+        if (Array.isArray(res)) {
+          setMessages(res);
+        } else {
+          setMessages(res.messages);
+          setOtherUserBanned(Boolean(res.otherUserBanned));
+        }
+      })
       .catch(() => setMessages([]));
   }, [listingId, otherUserId]);
 
@@ -95,9 +109,20 @@ export default function ChatBox({
         }
       }
     };
+    const onBanStatusChanged = (payload: { userId?: number; isBanned?: boolean }) => {
+      if (payload?.userId === otherUserId) {
+        const banned = Boolean(payload.isBanned);
+        setOtherUserBanned(banned);
+        if (banned) {
+          setApptModalOpen(false);
+        }
+      }
+    };
     socket.on("new_message", onMessage);
+    socket.on("user_ban_status_changed", onBanStatusChanged);
     return () => {
       socket.off("new_message", onMessage);
+      socket.off("user_ban_status_changed", onBanStatusChanged);
     };
   }, [socket, listingId, otherUserId, loadContext, onAppointmentChange]);
 
@@ -131,7 +156,7 @@ export default function ChatBox({
   const send = async (e: FormEvent) => {
     e.preventDefault();
     const content = text.trim();
-    if (!content || sending) return;
+    if (!content || sending || otherUserBanned) return;
     setSending(true);
     try {
       const m = await api<Message>("/messages", {
@@ -141,7 +166,12 @@ export default function ChatBox({
       appendChatMessage(m);
       setText("");
     } catch (err) {
-      toast.error((err as Error).message);
+      if (err instanceof ApiError && err.code === "RECIPIENT_BANNED") {
+        setOtherUserBanned(true);
+        toast.error(t("messages.recipientSuspendedTitle"));
+      } else {
+        toast.error((err as Error).message);
+      }
     } finally {
       setSending(false);
     }
@@ -311,30 +341,43 @@ export default function ChatBox({
         <div ref={bottomRef} />
       </div>
 
-      <form onSubmit={send} className="flex gap-2 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
-        {listingId > 0 && role && (
-          <button
-            type="button"
-            onClick={openApptModal}
-            title={t("chat.appointmentTooltip")}
-            aria-label={t("chat.appointmentTooltip")}
-            className="btn-secondary relative shrink-0 px-3"
-          >
-            <CalendarClock size={18} />
-            {activeAppt && (
-              <span
-                className={`absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-slate-900 ${
-                  needsMyAction ? "bg-amber-500" : "bg-brand-600"
-                }`}
-              />
-            )}
+      {otherUserBanned ? (
+        <div
+          role="status"
+          className="flex items-start gap-3 border-t border-red-200 bg-red-50/90 px-4 py-3 text-red-900 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200"
+        >
+          <Ban size={18} className="mt-0.5 shrink-0 text-red-600 dark:text-red-400" />
+          <div className="min-w-0 text-sm">
+            <p className="font-semibold">{t("messages.recipientSuspendedTitle")}</p>
+            <p className="mt-0.5 text-xs text-red-800/90 dark:text-red-200/80">{t("messages.recipientSuspendedText")}</p>
+          </div>
+        </div>
+      ) : (
+        <form onSubmit={send} className="flex gap-2 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
+          {listingId > 0 && role && (
+            <button
+              type="button"
+              onClick={openApptModal}
+              title={t("chat.appointmentTooltip")}
+              aria-label={t("chat.appointmentTooltip")}
+              className="btn-secondary relative shrink-0 px-3"
+            >
+              <CalendarClock size={18} />
+              {activeAppt && (
+                <span
+                  className={`absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-slate-900 ${
+                    needsMyAction ? "bg-amber-500" : "bg-brand-600"
+                  }`}
+                />
+              )}
+            </button>
+          )}
+          <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("messages.placeholder")} maxLength={2000} />
+          <button className="btn-primary px-3.5" disabled={!text.trim() || sending} aria-label={t("messages.send")}>
+            {sending ? <Spinner className="h-4 w-4" /> : <SendHorizontal size={18} />}
           </button>
-        )}
-        <input className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("messages.placeholder")} maxLength={2000} />
-        <button className="btn-primary px-3.5" disabled={!text.trim() || sending} aria-label={t("messages.send")}>
-          {sending ? <Spinner className="h-4 w-4" /> : <SendHorizontal size={18} />}
-        </button>
-      </form>
+        </form>
+      )}
 
       <ReportModal
         open={reportMsg !== null}

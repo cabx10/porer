@@ -2,16 +2,17 @@ import { FormEvent, useEffect, useState } from "react";
 import { AlertTriangle, Ban } from "lucide-react";
 import toast from "react-hot-toast";
 import { adminApi } from "../../adminApi";
+import { useT } from "../../i18n";
 import { Field, Modal, Spinner } from "../../components/ui";
 
-const BAN_DURATIONS: { label: string; days: number | null; isPermanent: boolean }[] = [
-  { label: "1 Gün", days: 1, isPermanent: false },
-  { label: "3 Gün", days: 3, isPermanent: false },
-  { label: "5 Gün", days: 5, isPermanent: false },
-  { label: "7 Gün", days: 7, isPermanent: false },
-  { label: "30 Gün", days: 30, isPermanent: false },
-  { label: "90 Gün", days: 90, isPermanent: false },
-  { label: "Perma (Kalıcı)", days: null, isPermanent: true },
+const BAN_DURATIONS: { days: number | null; isPermanent: boolean }[] = [
+  { days: 1, isPermanent: false },
+  { days: 3, isPermanent: false },
+  { days: 5, isPermanent: false },
+  { days: 7, isPermanent: false },
+  { days: 30, isPermanent: false },
+  { days: 90, isPermanent: false },
+  { days: null, isPermanent: true },
 ];
 
 export interface SanctionTarget {
@@ -32,6 +33,7 @@ export default function SanctionActionModal({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const t = useT();
   const [mode, setMode] = useState<"WARNING" | "BAN">("WARNING");
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [reason, setReason] = useState("");
@@ -47,11 +49,14 @@ export default function SanctionActionModal({
 
   if (!target) return null;
 
+  const durationLabel = (d: { days: number | null; isPermanent: boolean }) =>
+    d.isPermanent ? t("admin.sanction.perma") : t("admin.sanction.days", { n: d.days! });
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = reason.trim();
     if (trimmed.length < 3) {
-      toast.error("Lütfen en az 3 karakterlik bir sebep yazın.");
+      toast.error(t("admin.sanction.reasonMin"));
       return;
     }
     setBusy(true);
@@ -65,7 +70,7 @@ export default function SanctionActionModal({
             sourceId: target.sourceId,
           },
         });
-        toast.success(`${target.userName} kullanıcısına uyarı verildi.`);
+        toast.success(t("admin.sanction.toastWarned", { name: target.userName }));
       } else {
         const chosen = BAN_DURATIONS[selectedIdx];
         await adminApi(`/users/${target.userId}/ban`, {
@@ -78,7 +83,7 @@ export default function SanctionActionModal({
             sourceId: target.sourceId,
           },
         });
-        toast.success(`${target.userName} kullanıcısına ${chosen.label} ban uygulandı.`);
+        toast.success(t("admin.sanction.toastBanned", { name: target.userName, duration: durationLabel(chosen) }));
       }
       onDone();
       onClose();
@@ -96,7 +101,7 @@ export default function SanctionActionModal({
       title={
         <span className="flex items-center gap-2">
           {mode === "BAN" ? <Ban size={17} className="text-red-600" /> : <AlertTriangle size={17} className="text-amber-500" />}
-          Kullanıcıya Ceza / Uyarı Uygula
+          {t("admin.sanction.title")}
         </span>
       }
     >
@@ -116,7 +121,7 @@ export default function SanctionActionModal({
                 : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
             }`}
           >
-            <AlertTriangle size={15} /> Uyarı Ver
+            <AlertTriangle size={15} /> {t("admin.sanction.modeWarn")}
           </button>
           <button
             type="button"
@@ -127,16 +132,16 @@ export default function SanctionActionModal({
                 : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
             }`}
           >
-            <Ban size={15} /> Banla
+            <Ban size={15} /> {t("admin.sanction.modeBan")}
           </button>
         </div>
 
         {mode === "BAN" && (
-          <Field label="Ban Süresi">
+          <Field label={t("admin.sanction.durationLabel")}>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {BAN_DURATIONS.map((d, idx) => (
                 <button
-                  key={d.label}
+                  key={d.isPermanent ? "perma" : d.days}
                   type="button"
                   onClick={() => setSelectedIdx(idx)}
                   className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
@@ -147,24 +152,18 @@ export default function SanctionActionModal({
                       : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                   } ${d.isPermanent ? "col-span-2" : ""}`}
                 >
-                  {d.label}
+                  {durationLabel(d)}
                 </button>
               ))}
             </div>
-            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-              Banlanan kullanıcının aktif oturumu anında sonlandırılır, sisteme girmesi engellenir ve yayındaki ilanları ban süresince gizlenir.
-            </p>
+            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{t("admin.sanction.banHint")}</p>
           </Field>
         )}
 
-        <Field label={mode === "BAN" ? "Ban Sebebi (kullanıcıya gösterilecek)" : "Uyarı Sebebi (kullanıcıya gösterilecek)"}>
+        <Field label={mode === "BAN" ? t("admin.sanction.banReasonLabel") : t("admin.sanction.warnReasonLabel")}>
           <textarea
             className="input min-h-[100px] resize-y"
-            placeholder={
-              mode === "BAN"
-                ? "Örn. Yasaklı ilan içeriği / hakaret içeren mesajlaşma nedeniyle uzaklaştırıldınız."
-                : "Örn. İlan açıklamalarında yanıltıcı bilgi paylaşımı yapmayınız."
-            }
+            placeholder={mode === "BAN" ? t("admin.sanction.banPlaceholder") : t("admin.sanction.warnPlaceholder")}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             maxLength={1000}
@@ -174,7 +173,7 @@ export default function SanctionActionModal({
 
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onClose} className="btn-secondary">
-            Vazgeç
+            {t("admin.listings.cancel")}
           </button>
           <button
             type="submit"
@@ -182,7 +181,7 @@ export default function SanctionActionModal({
             className={mode === "BAN" ? "btn bg-red-600 text-white hover:bg-red-700" : "btn bg-amber-500 text-white hover:bg-amber-600"}
           >
             {busy && <Spinner className="h-4 w-4" />}
-            {mode === "BAN" ? `${BAN_DURATIONS[selectedIdx].label} Ban Uygula` : "Uyarı Gönder"}
+            {mode === "BAN" ? t("admin.sanction.applyBan", { duration: durationLabel(BAN_DURATIONS[selectedIdx]) }) : t("admin.sanction.sendWarn")}
           </button>
         </div>
       </form>

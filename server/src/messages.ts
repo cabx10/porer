@@ -4,6 +4,7 @@ import { getUser, requireAuth } from "./auth";
 import { AppError, asyncHandler, parseNonNegativeInt, parsePositiveInt } from "./middleware/errorHandler";
 import { validateMessageInput } from "./validation";
 import { getEmailProvider } from "./providers/email";
+import { getActiveBanForUser } from "./sanctions";
 
 export const messagesRouter = Router();
 
@@ -48,8 +49,8 @@ messagesRouter.get(
     const messages = await prisma.message.findMany({
       where: { OR: [{ senderId: userId }, { receiverId: userId }] },
       include: {
-        sender: { select: { id: true, name: true } },
-        receiver: { select: { id: true, name: true } },
+        sender: { select: { id: true, name: true, isPermanentlyBanned: true, bannedUntil: true, banReason: true } },
+        receiver: { select: { id: true, name: true, isPermanentlyBanned: true, bannedUntil: true, banReason: true } },
         listing: { select: { id: true, title: true, photos: true } },
       },
       orderBy: { createdAt: "desc" },
@@ -65,7 +66,11 @@ messagesRouter.get(
           listingId,
           listingTitle: m.listing?.title || "Genel Mesajlar",
           listingPhoto: m.listing?.photos?.[0],
-          otherUser: other,
+          otherUser: {
+            id: other.id,
+            name: other.name,
+            isBanned: Boolean(getActiveBanForUser(other)),
+          },
           lastMessage: m.content,
           date: m.createdAt,
         });
@@ -89,17 +94,27 @@ messagesRouter.get(
       throw new AppError(400, "Invalid listingId or otherUserId");
     }
 
-    const messages = await prisma.message.findMany({
-      where: {
-        listingId: listingId === 0 ? null : listingId,
-        OR: [
-          { senderId: userId, receiverId: otherUserId },
-          { senderId: otherUserId, receiverId: userId },
-        ],
-      },
-      orderBy: { createdAt: "asc" },
+    const [messages, otherUser] = await Promise.all([
+      prisma.message.findMany({
+        where: {
+          listingId: listingId === 0 ? null : listingId,
+          OR: [
+            { senderId: userId, receiverId: otherUserId },
+            { senderId: otherUserId, receiverId: userId },
+          ],
+        },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.user.findUnique({
+        where: { id: otherUserId },
+        select: { id: true, isPermanentlyBanned: true, bannedUntil: true, banReason: true },
+      }),
+    ]);
+
+    res.json({
+      messages,
+      otherUserBanned: Boolean(getActiveBanForUser(otherUser)),
     });
-    res.json(messages);
   })
 );
 
@@ -116,13 +131,19 @@ messagesRouter.post(
     }
 
     const [receiver, listing] = await Promise.all([
-      prisma.user.findUnique({ where: { id: receiverId }, select: { id: true, name: true, email: true } }),
+      prisma.user.findUnique({
+        where: { id: receiverId },
+        select: { id: true, name: true, email: true, isPermanentlyBanned: true, bannedUntil: true, banReason: true },
+      }),
       listingId !== null
         ? prisma.listing.findUnique({ where: { id: listingId }, select: { id: true } })
         : Promise.resolve(null),
     ]);
 
     if (!receiver) throw new AppError(404, "Recipient user not found");
+    if (getActiveBanForUser(receiver)) {
+      throw new AppError(403, "Bu hesap askıya alındığı için mesaj gönderilemez.", "RECIPIENT_BANNED");
+    }
     if (listingId !== null && !listing) throw new AppError(404, "Listing not found");
 
     const message = await prisma.message.create({

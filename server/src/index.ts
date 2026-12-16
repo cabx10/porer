@@ -3,7 +3,7 @@ import cors from "cors";
 import http from "http";
 import { Server } from "socket.io";
 import path from "path";
-import { authRouter, verifyToken } from "./auth";
+import { authRouter, verifyAdminToken, verifyToken } from "./auth";
 import { listingsRouter } from "./listings";
 import { appointmentsRouter } from "./appointments";
 import { messagesRouter } from "./messages";
@@ -11,7 +11,7 @@ import { geoRouter } from "./geo";
 import { adminRouter } from "./admin";
 import { supportRouter } from "./support";
 import { reportsRouter } from "./reports";
-import { syncConfiguredAdmins } from "./adminEmails";
+import { isConfigAdminEmail, syncConfiguredAdmins } from "./adminEmails";
 import { getActiveBanForUser } from "./sanctions";
 import { prisma } from "./db";
 import { errorHandler } from "./middleware/errorHandler";
@@ -41,18 +41,43 @@ app.use("/api", (_req, res) => {
 
 app.use(errorHandler);
 
-// Verify JWT and active ban status on every Socket.IO handshake and bind socket to that user's room
+// Verify JWT and active ban status on every Socket.IO handshake and bind socket to that user's or admin's room
 io.use(async (socket, next) => {
   const authToken = typeof socket.handshake.auth?.token === "string" ? socket.handshake.auth.token : "";
   const headerAuth =
     typeof socket.handshake.headers?.authorization === "string" ? socket.handshake.headers.authorization : "";
   const rawToken = authToken || headerAuth.replace(/^Bearer\s+/i, "");
+  const scope = socket.handshake.auth?.scope === "admin" ? "admin" : "user";
 
   if (!rawToken.trim()) {
     return next(new Error("Unauthorized"));
   }
 
   try {
+    if (scope === "admin") {
+      const adminToken = verifyAdminToken(rawToken.trim());
+      const dbAdmin = await prisma.user.findUnique({
+        where: { id: adminToken.id },
+        select: {
+          id: true,
+          email: true,
+          role: true,
+          isPermanentlyBanned: true,
+          bannedUntil: true,
+          banReason: true,
+          activeBanId: true,
+        },
+      });
+      if (!dbAdmin) return next(new Error("Unauthorized"));
+      if (getActiveBanForUser(dbAdmin)) return next(new Error("ADMIN_BANNED"));
+      if (dbAdmin.role !== "ADMIN" && !isConfigAdminEmail(dbAdmin.email)) {
+        return next(new Error("Forbidden"));
+      }
+      socket.data.isAdmin = true;
+      socket.data.adminId = dbAdmin.id;
+      return next();
+    }
+
     const tokenUser = verifyToken(rawToken.trim());
     const dbUser = await prisma.user.findUnique({
       where: { id: tokenUser.id },
@@ -78,6 +103,12 @@ io.use(async (socket, next) => {
 });
 
 io.on("connection", (socket) => {
+  if (socket.data.isAdmin && typeof socket.data.adminId === "number") {
+    socket.join("admins");
+    socket.join("admin_" + socket.data.adminId);
+    return;
+  }
+
   const userId = socket.data.userId as number | undefined;
   if (!userId) {
     socket.disconnect(true);

@@ -1,7 +1,38 @@
 import jwt from "jsonwebtoken";
 import { Prisma } from "@prisma/client";
+import type { Server as SocketServer } from "socket.io";
 import { prisma } from "./db";
 import { AdminAlertKind, getEmailProvider } from "./providers/email";
+
+export type AdminLiveEventScope = "listings" | "reports" | "tickets" | "users" | "admins" | "audit";
+
+export type AdminLiveEventType =
+  | "listing_pending"
+  | "listing_edited"
+  | "listing_updated"
+  | "report_created"
+  | "report_updated"
+  | "ticket_created"
+  | "ticket_reply"
+  | "ticket_updated"
+  | "ban_appeal"
+  | "user_created"
+  | "user_sanctioned"
+  | "admin_changed";
+
+export interface AdminLiveEvent {
+  type: AdminLiveEventType;
+  scope: AdminLiveEventScope;
+  entityId?: number;
+  actorName?: string;
+  title?: string;
+  notify?: boolean;
+}
+
+export function emitAdminEvent(io: SocketServer | undefined, event: AdminLiveEvent) {
+  if (!io) return;
+  io.to("admins").emit("admin:event", event);
+}
 
 const SECRET = process.env.JWT_SECRET || "dev-secret";
 

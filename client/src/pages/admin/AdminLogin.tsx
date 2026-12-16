@@ -4,10 +4,13 @@ import { ArrowLeft, Eye, EyeOff, Lock, ShieldCheck } from "lucide-react";
 import toast from "react-hot-toast";
 import { adminApi } from "../../adminApi";
 import { useAdminAuth } from "../../adminAuth";
+import { useT } from "../../i18n";
 import { AdminAccount } from "../../types";
+import LangSwitch from "../../components/LangSwitch";
 import { Field, Spinner } from "../../components/ui";
 
 export default function AdminLogin() {
+  const t = useT();
   const { admin, signInAdmin } = useAdminAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -23,7 +26,7 @@ export default function AdminLogin() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !password) {
-      toast.error("E-posta ve şifre gereklidir.");
+      toast.error(t("admin.login.required"));
       return;
     }
     setBusy(true);
@@ -33,7 +36,7 @@ export default function AdminLogin() {
         body: { email: email.trim(), password },
       });
       signInAdmin(res.token, res.admin);
-      toast.success(`Hoş geldiniz, ${res.admin.name}`);
+      toast.success(t("admin.login.welcome", { name: res.admin.name }));
       navigate(from, { replace: true });
     } catch (err) {
       toast.error((err as Error).message);
@@ -43,20 +46,22 @@ export default function AdminLogin() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-slate-950 px-4 py-10 text-slate-100">
+    <div className="relative flex min-h-screen flex-col items-center justify-center bg-slate-950 px-4 py-10 text-slate-100">
+      <div className="absolute right-4 top-4">
+        <LangSwitch />
+      </div>
+
       <div className="w-full max-w-md">
         <div className="mb-6 text-center">
           <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-brand-600 text-white shadow-lg shadow-brand-600/30">
             <ShieldCheck size={28} />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Yönetim Paneli Girişi</h1>
-          <p className="mt-1.5 text-sm text-slate-400">
-            Bu giriş tamamen izole bir admin oturumu açar; diğer sekmelerdeki normal kullanıcı oturumunuz etkilenmez.
-          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-white">{t("admin.login.title")}</h1>
+          <p className="mt-1.5 text-sm text-slate-400">{t("admin.login.subtitle")}</p>
         </div>
 
         <form onSubmit={submit} className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-          <Field label="Admin E-posta">
+          <Field label={t("admin.login.email")}>
             <input
               type="email"
               autoComplete="username"
@@ -68,7 +73,7 @@ export default function AdminLogin() {
             />
           </Field>
 
-          <Field label="Şifre">
+          <Field label={t("admin.login.password")}>
             <div className="relative">
               <input
                 type={showPw ? "text" : "password"}
@@ -91,13 +96,13 @@ export default function AdminLogin() {
 
           <button type="submit" disabled={busy} className="btn-primary w-full py-3">
             {busy ? <Spinner className="h-4 w-4" /> : <Lock size={16} />}
-            Admin Paneline Gir
+            {t("admin.login.submit")}
           </button>
         </form>
 
         <div className="mt-5 flex items-center justify-center">
           <Link to="/" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white">
-            <ArrowLeft size={14} /> Ana siteye dön
+            <ArrowLeft size={14} /> {t("admin.login.backToSite")}
           </Link>
         </div>
       </div>

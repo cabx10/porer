@@ -2,37 +2,17 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Ban, LifeBuoy, Send, ShieldCheck, Unlock } from "lucide-react";
 import toast from "react-hot-toast";
 import { adminApi } from "../../adminApi";
+import { useAdminLiveRefresh } from "../../adminSocket";
 import { SupportTicketSummary, TicketCategory, TicketStatus } from "../../types";
-import { formatDateTime } from "../../i18n";
+import { formatDateTime, useT } from "../../i18n";
 import { PageLoader, Spinner } from "../../components/ui";
 import AdminPagination from "./AdminPagination";
 
-const CATEGORY_LABELS: Record<TicketCategory, string> = {
-  LISTING: "İlan",
-  ACCOUNT: "Hesap",
-  BAN_APPEAL: "Ban İtirazı",
-  REPORT: "Şikayet",
-  TECHNICAL: "Teknik",
-  OTHER: "Diğer",
-};
-
-const STATUS_STYLE: Record<TicketStatus, { label: string; cls: string }> = {
-  OPEN: {
-    label: "Açık",
-    cls: "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30",
-  },
-  IN_PROGRESS: {
-    label: "İnceleniyor",
-    cls: "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:ring-sky-500/30",
-  },
-  ANSWERED: {
-    label: "Yanıtlandı",
-    cls: "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30",
-  },
-  CLOSED: {
-    label: "Kapatıldı",
-    cls: "bg-slate-100 text-slate-600 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
-  },
+const STATUS_STYLE: Record<TicketStatus, string> = {
+  OPEN: "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30",
+  IN_PROGRESS: "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:ring-sky-500/30",
+  ANSWERED: "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30",
+  CLOSED: "bg-slate-100 text-slate-600 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
 };
 
 interface TicketsResponse {
@@ -44,6 +24,7 @@ interface TicketsResponse {
 }
 
 export default function AdminTickets() {
+  const t = useT();
   const [statusFilter, setStatusFilter] = useState("ACTIVE");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [page, setPage] = useState(1);
@@ -77,18 +58,27 @@ export default function AdminTickets() {
     loadList();
   }, [statusFilter, categoryFilter, page]);
 
-  const loadDetail = useCallback((id: number) => {
-    setLoadingDetail(true);
+  const loadDetail = useCallback((id: number, silent = false) => {
+    if (!silent) setLoadingDetail(true);
     adminApi<SupportTicketSummary>(`/tickets/${id}`)
       .then(setDetail)
-      .catch(() => setDetail(null))
-      .finally(() => setLoadingDetail(false));
+      .catch(() => {
+        if (!silent) setDetail(null);
+      })
+      .finally(() => {
+        if (!silent) setLoadingDetail(false);
+      });
   }, []);
 
   useEffect(() => {
     if (selectedId) loadDetail(selectedId);
     else setDetail(null);
   }, [selectedId, loadDetail]);
+
+  useAdminLiveRefresh(["tickets", "users"], () => {
+    loadList();
+    if (selectedId) loadDetail(selectedId, true);
+  });
 
   const sendReply = async (e: FormEvent) => {
     e.preventDefault();
@@ -105,7 +95,7 @@ export default function AdminTickets() {
           : prev
       );
       setReplyText("");
-      toast.success("Yanıt gönderildi.");
+      toast.success(t("admin.tickets.toastReplied"));
       loadList();
       window.dispatchEvent(new Event("admin:refresh-counts"));
     } catch (err) {
@@ -123,7 +113,7 @@ export default function AdminTickets() {
         body: { status: next },
       });
       setDetail((prev) => (prev ? { ...prev, status: next } : prev));
-      toast.success("Talep durumu güncellendi.");
+      toast.success(t("admin.tickets.toastStatusUpdated"));
       loadList();
       window.dispatchEvent(new Event("admin:refresh-counts"));
     } catch (e) {
@@ -133,7 +123,7 @@ export default function AdminTickets() {
 
   const unbanTicketOwner = async () => {
     if (!detail?.user) return;
-    const note = window.prompt(`${detail.user.name} kullanıcısının banını kaldırma sebebi:`, "Destek itirazı kabul edildi");
+    const note = window.prompt(t("admin.tickets.unbanPrompt", { name: detail.user.name }), t("admin.tickets.unbanDefault"));
     if (note === null) return;
     setUnbanBusy(true);
     try {
@@ -141,7 +131,7 @@ export default function AdminTickets() {
         method: "POST",
         body: { reason: note.trim() || undefined },
       });
-      toast.success(`${detail.user.name} kullanıcısının banı kaldırıldı.`);
+      toast.success(t("admin.users.toastUnbanned", { name: detail.user.name }));
       loadDetail(detail.id);
       loadList();
       window.dispatchEvent(new Event("admin:refresh-counts"));
@@ -154,22 +144,23 @@ export default function AdminTickets() {
 
   if (!data) return <PageLoader />;
 
+  const categoryLabel = (cat: TicketCategory) => t(`admin.tickets.cat.${cat}`);
+  const statusLabel = (st: TicketStatus) => t(`admin.tickets.status.${st}`);
+
   return (
     <div className="mx-auto max-w-6xl space-y-5">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Destek Talepleri & Ban İtirazları</h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Kullanıcı destek ticket'larını ve banlı hesapların itiraz mesajlarını buradan yanıtlayın.
-        </p>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{t("admin.tickets.title")}</h1>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{t("admin.tickets.subtitle")}</p>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {[
-            { id: "ACTIVE", label: "Açık / İncelenen", count: data.counts.open },
-            { id: "ANSWERED", label: "Yanıtlandı", count: data.counts.answered },
-            { id: "CLOSED", label: "Kapalı", count: data.counts.closed },
-            { id: "ALL", label: "Tümü" },
+            { id: "ACTIVE", label: t("admin.tickets.tab.active"), count: data.counts.open },
+            { id: "ANSWERED", label: t("admin.tickets.tab.answered"), count: data.counts.answered },
+            { id: "CLOSED", label: t("admin.tickets.tab.closed"), count: data.counts.closed },
+            { id: "ALL", label: t("admin.tickets.tab.all") },
           ].map((tb) => (
             <button
               key={tb.id}
@@ -205,7 +196,7 @@ export default function AdminTickets() {
               }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-red-50 px-3 py-2 text-xs font-bold text-red-700 ring-1 ring-red-200 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 dark:ring-red-900"
             >
-              <Ban size={13} /> {data.counts.banAppeals} Aktif Ban İtirazı
+              <Ban size={13} /> {t("admin.tickets.activeAppeals", { n: data.counts.banAppeals })}
             </button>
           )}
           <select
@@ -216,13 +207,13 @@ export default function AdminTickets() {
               setPage(1);
             }}
           >
-            <option value="ALL">Tüm Kategoriler</option>
-            <option value="BAN_APPEAL">Ban İtirazları</option>
-            <option value="LISTING">İlan Sorunları</option>
-            <option value="ACCOUNT">Hesap</option>
-            <option value="REPORT">Şikayet</option>
-            <option value="TECHNICAL">Teknik</option>
-            <option value="OTHER">Diğer</option>
+            <option value="ALL">{t("admin.tickets.cat.all")}</option>
+            <option value="BAN_APPEAL">{t("admin.tickets.cat.BAN_APPEAL_PLURAL")}</option>
+            <option value="LISTING">{t("admin.tickets.cat.LISTING_OPT")}</option>
+            <option value="ACCOUNT">{t("admin.tickets.cat.ACCOUNT")}</option>
+            <option value="REPORT">{t("admin.tickets.cat.REPORT")}</option>
+            <option value="TECHNICAL">{t("admin.tickets.cat.TECHNICAL")}</option>
+            <option value="OTHER">{t("admin.tickets.cat.OTHER")}</option>
           </select>
         </div>
       </div>
@@ -230,10 +221,10 @@ export default function AdminTickets() {
       <div className="card grid min-h-[540px] overflow-hidden md:grid-cols-[320px_minmax(0,1fr)]">
         <aside className="max-h-[680px] overflow-y-auto border-b border-slate-200 dark:border-slate-800 md:border-b-0 md:border-r">
           {data.items.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-500">Bu filtrede destek talebi yok.</div>
+            <div className="p-8 text-center text-sm text-slate-500">{t("admin.tickets.empty")}</div>
           ) : (
             data.items.map((tk) => {
-              const st = STATUS_STYLE[tk.status] ?? STATUS_STYLE.OPEN;
+              const cls = STATUS_STYLE[tk.status] ?? STATUS_STYLE.OPEN;
               const active = tk.id === selectedId;
               return (
                 <button
@@ -249,12 +240,12 @@ export default function AdminTickets() {
                       <span className="font-mono text-xs text-slate-400">#{tk.id}</span>
                       {tk.category === "BAN_APPEAL" && (
                         <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                          BAN İTİRAZ
+                          {t("admin.tickets.banAppealBadge")}
                         </span>
                       )}
                     </div>
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${st.cls}`}>
-                      {st.label}
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${cls}`}>
+                      {statusLabel(tk.status)}
                     </span>
                   </div>
                   <p className="mt-1 line-clamp-1 font-semibold text-slate-900 dark:text-white">{tk.subject}</p>
@@ -263,7 +254,7 @@ export default function AdminTickets() {
                   </p>
                   {tk.lastMessage && (
                     <p className="mt-1 line-clamp-1 text-xs text-slate-500 dark:text-slate-400">
-                      {tk.lastMessage.isAdminReply ? "Admin: " : ""}
+                      {tk.lastMessage.isAdminReply ? t("admin.tickets.adminPrefix") : ""}
                       {tk.lastMessage.content}
                     </p>
                   )}
@@ -286,7 +277,7 @@ export default function AdminTickets() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-xs text-slate-400">#{detail.id}</span>
                       <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                        {CATEGORY_LABELS[detail.category] ?? detail.category}
+                        {categoryLabel(detail.category)}
                       </span>
                     </div>
                     <h2 className="mt-1 text-base font-bold text-slate-900 dark:text-white">{detail.subject}</h2>
@@ -301,10 +292,10 @@ export default function AdminTickets() {
                       value={detail.status}
                       onChange={(e) => changeStatus(e.target.value as TicketStatus)}
                     >
-                      <option value="OPEN">Açık</option>
-                      <option value="IN_PROGRESS">İnceleniyor</option>
-                      <option value="ANSWERED">Yanıtlandı</option>
-                      <option value="CLOSED">Kapalı</option>
+                      <option value="OPEN">{t("admin.tickets.status.OPEN")}</option>
+                      <option value="IN_PROGRESS">{t("admin.tickets.status.IN_PROGRESS")}</option>
+                      <option value="ANSWERED">{t("admin.tickets.status.ANSWERED")}</option>
+                      <option value="CLOSED">{t("admin.tickets.status.CLOSED")}</option>
                     </select>
                   </div>
                 </div>
@@ -313,9 +304,13 @@ export default function AdminTickets() {
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-900 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200">
                     <div>
                       <p className="font-bold">
-                        Bu kullanıcı şu an banlı ({detail.user.activeBan.isPermanent ? "Perma" : `Bitiş: ${formatDateTime(detail.user.activeBan.bannedUntil!, "tr")}`})
+                        {t("admin.tickets.userBannedBanner", {
+                          detail: detail.user.activeBan.isPermanent
+                            ? t("admin.users.permanent")
+                            : t("admin.users.banUntil", { date: formatDateTime(detail.user.activeBan.bannedUntil!, t.lang) }),
+                        })}
                       </p>
-                      <p className="mt-0.5 opacity-90">Sebep: {detail.user.activeBan.reason}</p>
+                      <p className="mt-0.5 opacity-90">{t("admin.tickets.reasonLabel", { reason: detail.user.activeBan.reason })}</p>
                     </div>
                     <button
                       type="button"
@@ -323,7 +318,7 @@ export default function AdminTickets() {
                       onClick={unbanTicketOwner}
                       className="btn-primary btn-sm"
                     >
-                      <Unlock size={13} /> Banı Kaldır
+                      <Unlock size={13} /> {t("admin.users.unbanAction")}
                     </button>
                   </div>
                 )}
@@ -346,7 +341,7 @@ export default function AdminTickets() {
                       >
                         {m.isAdminReply && <ShieldCheck size={12} />}
                         <span>{m.isAdminReply ? `${m.sender?.name || "Admin"} (Admin)` : detail.user?.name}</span>
-                        <span className="opacity-75">· {formatDateTime(m.createdAt, "tr")}</span>
+                        <span className="opacity-75">· {formatDateTime(m.createdAt, t.lang)}</span>
                       </div>
                       <p className="whitespace-pre-wrap break-words leading-relaxed">{m.content}</p>
                     </div>
@@ -357,14 +352,14 @@ export default function AdminTickets() {
               <form onSubmit={sendReply} className="flex gap-2 border-t border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
                 <input
                   className="input"
-                  placeholder="Admin yanıtı yazın (gönderilince durum 'Yanıtlandı' olur)..."
+                  placeholder={t("admin.tickets.replyPlaceholder")}
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
                   maxLength={3000}
                 />
                 <button type="submit" disabled={!replyText.trim() || replyBusy} className="btn-primary px-4">
                   {replyBusy ? <Spinner className="h-4 w-4" /> : <Send size={15} />}
-                  Yanıtla
+                  {t("admin.tickets.replyBtn")}
                 </button>
               </form>
             </>
@@ -372,7 +367,7 @@ export default function AdminTickets() {
             <div className="grid flex-1 place-items-center p-8 text-center text-sm text-slate-500">
               <div>
                 <LifeBuoy size={32} className="mx-auto mb-2 opacity-40" />
-                Soldan bir destek talebi seçin.
+                {t("admin.tickets.selectPrompt")}
               </div>
             </div>
           )}
