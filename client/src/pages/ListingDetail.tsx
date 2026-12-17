@@ -191,9 +191,9 @@ export default function ListingDetail() {
         <div className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-200">
           <Clock size={18} className="mt-0.5 shrink-0" />
           <div>
-            <p className="font-semibold">Bu ilan şu an admin onayı bekliyor</p>
+            <p className="font-semibold">{t("detail.pendingTitle")}</p>
             <p className="mt-0.5 text-xs opacity-90">
-              İlanınız admin tarafından onaylandıktan sonra herkese açık aramalarda yayınlanacaktır. Şu an yalnızca siz önizleyebiliyorsunuz.
+              {t("detail.pendingText")}
             </p>
           </div>
         </div>
@@ -203,14 +203,14 @@ export default function ListingDetail() {
         <div className="mb-5 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 dark:border-red-800/50 dark:bg-red-950/30 dark:text-red-200">
           <AlertTriangle size={18} className="mt-0.5 shrink-0" />
           <div>
-            <p className="font-semibold">Bu ilan admin tarafından reddedildi</p>
+            <p className="font-semibold">{t("detail.rejectedTitle")}</p>
             {l.rejectionReason && (
               <p className="mt-1 text-xs">
-                <b>Red sebebi:</b> {l.rejectionReason}
+                <b>{t("listing.rejectionReason")}</b> {l.rejectionReason}
               </p>
             )}
             <p className="mt-1 text-xs opacity-90">
-              İlanı düzenleyip kaydettiğinizde tekrar admin onayına gönderilir.
+              {t("detail.rejectedHint")}
             </p>
           </div>
         </div>
@@ -317,7 +317,7 @@ export default function ListingDetail() {
                   onClick={() => setReportOpen(true)}
                   className="btn-ghost btn-sm w-full text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400"
                 >
-                  <Flag size={14} /> İlanı Bildir / Şikayet Et
+                  <Flag size={14} /> {t("detail.reportListing")}
                 </button>
               </>
             ) : (

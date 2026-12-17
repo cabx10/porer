@@ -153,6 +153,7 @@ export function EmptyState({ icon, title, text, action }: { icon: ReactNode; tit
 }
 
 export function Modal({ open, onClose, title, children, wide }: { open: boolean; onClose: () => void; title?: ReactNode; children: ReactNode; wide?: boolean }) {
+  const t = useT();
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -172,7 +173,7 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
       >
         <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 px-5 py-3.5">
           <div className="font-semibold text-slate-900 dark:text-white">{title}</div>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="close">
+          <button onClick={onClose} className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label={t("common.close")}>
             <X size={18} />
           </button>
         </div>

@@ -372,6 +372,126 @@ const tr = {
   "filter.addRoom": "Ekle",
   "filter.singleDistrictForNeighborhood": "Mahalle seçmek için tek bir ilçe seçin.",
 
+  // Meta, common controls & API fallback
+  "meta.title": "Mavi Site · Kiralık Ev & Ofis Platformu",
+  "common.close": "Kapat",
+  "common.previous": "Önceki",
+  "common.next": "Sonraki",
+  "common.remove": "Kaldır",
+  "common.ok": "Tamam",
+  "common.hide": "Gizle",
+  "common.send": "Gönder",
+  "common.you": "Siz",
+  "common.requestFailed": "İstek başarısız",
+
+  // Listing moderation (Dashboard, Detail, Form)
+  "listing.status.live": "Yayında",
+  "listing.status.pending": "Onay Bekliyor",
+  "listing.status.rejected": "Reddedildi",
+  "listing.rejectionReason": "Red sebebi:",
+  "detail.pendingTitle": "Bu ilan şu an admin onayı bekliyor",
+  "detail.pendingText": "İlanınız admin tarafından onaylandıktan sonra herkese açık aramalarda yayınlanacaktır. Şu an yalnızca siz önizleyebiliyorsunuz.",
+  "detail.rejectedTitle": "Bu ilan admin tarafından reddedildi",
+  "detail.rejectedHint": "İlanı düzenleyip kaydettiğinizde tekrar admin onayına gönderilir.",
+  "detail.reportListing": "İlanı Bildir / Şikayet Et",
+  "form.updatedPending": "İlanınız güncellendi ve tekrar admin onayına gönderildi.",
+  "form.createdPending": "İlanınız oluşturuldu ve admin onayına gönderildi. Onaylandığında yayınlanacaktır.",
+  "form.moderationNoticeBefore": "İlanınız gönderildikten sonra",
+  "form.moderationNoticeBold": "admin onayına",
+  "form.moderationNoticeAfter": "düşecektir. Onaylandığında aramalarda otomatik olarak yayınlanır.",
+
+  // Chat reporting
+  "chat.reportMessage": "Mesajı bildir",
+
+  // Report modal
+  "report.titleListing": "İlanı Bildir / Şikayet Et",
+  "report.titleMessage": "Mesajı Bildir / Şikayet Et",
+  "report.reportedContent": "Bildirilen içerik:",
+  "report.reasonLabel": "Şikayet Sebebi",
+  "report.detailsLabel": "Ek Açıklama (isteğe bağlı)",
+  "report.detailsPlaceholder": "Moderasyon ekibine yardımcı olacak detayları yazabilirsiniz...",
+  "report.submit": "Şikayeti Gönder",
+  "report.sentToast": "Şikayetiniz moderasyon ekibine iletildi.",
+  "report.listingReason.fake": "Yanıltıcı veya sahte ilan",
+  "report.listingReason.prohibited": "Yasaklı / uygunsuz içerik",
+  "report.listingReason.scam": "Dolandırıcılık şüphesi",
+  "report.listingReason.wrongInfo": "Hatalı fiyat veya konum bilgisi",
+  "report.listingReason.spam": "Spam / mükerrer ilan",
+  "report.listingReason.other": "Diğer",
+  "report.messageReason.harassment": "Hakaret / küfür / taciz",
+  "report.messageReason.scam": "Dolandırıcılık girişimi",
+  "report.messageReason.spam": "Spam veya reklam",
+  "report.messageReason.prohibited": "Yasaklı içerik paylaşımı",
+  "report.messageReason.other": "Diğer",
+
+  // Sanction modals (Ban & Warning)
+  "sanction.timeExpired": "Süre doldu",
+  "sanction.daysShort": "{n} gün",
+  "sanction.hoursShort": "{n} saat",
+  "sanction.minsShort": "{n} dk",
+  "sanction.lessThanMin": "1 dk'dan az",
+  "sanction.banTitle": "Hesabınız Erişime Kapatıldı",
+  "sanction.banPermanentSub": "Kalıcı Ban (Perma Ban)",
+  "sanction.banTempSub": "Geçici Uzaklaştırma",
+  "sanction.banReasonLabel": "Uzaklaştırma Sebebi",
+  "sanction.banDurationLabel": "Ban Süresi",
+  "sanction.banPermanentVal": "Kalıcı (Süresiz)",
+  "sanction.banRemaining": "{time} kaldı",
+  "sanction.banTimed": "Süreli",
+  "sanction.banEndsAtLabel": "Bitiş Tarihi",
+  "sanction.banIndefinite": "Süresiz",
+  "sanction.banDescription": "Ban süreniz boyunca hesabınıza giriş yapamaz ve ilanlarınız aramalarda gizlenir. Bu kararın hatalı olduğunu düşünüyorsanız destek ekibimize itiraz talebi gönderebilirsiniz.",
+  "sanction.appealOpenBtn": "Destek Ekibine İtiraz Et / Yanıtları Gör",
+  "sanction.appealHeading": "Ban İtiraz & Destek",
+  "sanction.appealAdminLabel": "Admin Destek",
+  "sanction.appealPlaceholder": "Ban kararına ilişkin açıklamanızı ve itiraz gerekçenizi yazın (en az 10 karakter)...",
+  "sanction.appealAddReply": "İtiraza Yanıt Ekle",
+  "sanction.appealSubmit": "İtiraz Talebi Gönder",
+  "sanction.appealDefaultSubject": "Ban İtiraz Talebi",
+  "sanction.appealMinError": "İtiraz mesajı en az 10 karakter olmalıdır.",
+  "sanction.appealFailed": "İtiraz gönderilemedi",
+  "sanction.appealSentToast": "İtiraz talebiniz destek ekibine iletildi.",
+  "sanction.warnTitle": "Hesabınıza Uyarı Verildi",
+  "sanction.warnUnreadCount": "{n} okunmamış uyarı",
+  "sanction.warnReasonLabel": "Uyarı Sebebi",
+  "sanction.warnDescription": "Platform kurallarına uymaya devam etmeniz önemlidir. Benzer ihlallerin tekrarlanması durumunda hesabınız geçici veya kalıcı olarak yasaklanabilir.",
+  "sanction.warnAckBtn": "Okudum, Anladım",
+
+  // User Support Center
+  "support.title": "Destek Merkezi",
+  "support.subtitle": "Sorularınız, ilan onayı veya hesap işlemleri için destek talebi (ticket) oluşturabilirsiniz.",
+  "support.newTicket": "Yeni Destek Talebi",
+  "support.emptyTitle": "Henüz destek talebiniz yok",
+  "support.emptyText": "Yardıma ihtiyacınız olduğunda yeni bir destek talebi açarak ekibimizle iletişime geçebilirsiniz.",
+  "support.createFirst": "İlk Talebi Oluştur",
+  "support.youPrefix": "Siz: ",
+  "support.adminTeam": "Destek Ekibi (Admin)",
+  "support.closedNotice": "Bu destek talebi kapatılmıştır. Yeni bir sorunuz varsa yeni talep oluşturabilirsiniz.",
+  "support.replyPlaceholder": "Yanıtınızı yazın...",
+  "support.selectPrompt": "Soldan bir destek talebi seçin.",
+  "support.modalTitle": "Yeni Destek Talebi Oluştur",
+  "support.categoryLabel": "Kategori",
+  "support.subjectLabel": "Konu",
+  "support.subjectPlaceholder": "Örn. İlanım neden reddedildi?",
+  "support.messageLabel": "Mesajınız",
+  "support.messagePlaceholder": "Sorununuzu veya talebinizi detaylıca açıklayın (en az 10 karakter)...",
+  "support.submitTicket": "Talebi Gönder",
+  "support.subjectMinError": "Konu en az 3 karakter olmalıdır.",
+  "support.messageMinError": "Mesajınız en az 10 karakter olmalıdır.",
+  "support.createdToast": "Destek talebiniz oluşturuldu.",
+  "support.cat.LISTING": "İlan Sorunu",
+  "support.cat.LISTING_OPT": "İlan Sorunu / Onay",
+  "support.cat.ACCOUNT": "Hesap / Giriş",
+  "support.cat.ACCOUNT_OPT": "Hesap / Profil",
+  "support.cat.BAN_APPEAL": "Ban İtirazı",
+  "support.cat.REPORT": "Şikayet",
+  "support.cat.TECHNICAL": "Teknik Sorun",
+  "support.cat.OTHER": "Diğer",
+  "support.status.OPEN": "Açık",
+  "support.status.IN_PROGRESS": "İnceleniyor",
+  "support.status.ANSWERED": "Yanıtlandı",
+  "support.status.CLOSED": "Kapatıldı",
+
   // Admin Panel — Common, Layout & Live Notifications
   "admin.panelTitle": "Admin Paneli",
   "admin.sessionActive": "İzole Admin Oturumu Aktif",
@@ -1027,6 +1147,127 @@ const en: Record<TKey, string> & Record<string, string> = {
   "filter.addRoom": "Add",
   "filter.singleDistrictForNeighborhood": "Select a single district to choose a neighborhood.",
 
+  // Meta, common controls & API fallback
+  "meta.title": "Mavi Site · Home & Office Rentals",
+  "common.close": "Close",
+  "common.previous": "Previous",
+  "common.next": "Next",
+  "common.remove": "Remove",
+  "common.ok": "OK",
+  "common.hide": "Hide",
+  "common.send": "Send",
+  "common.you": "You",
+  "common.requestFailed": "Request failed",
+
+  // Listing moderation (Dashboard, Detail, Form)
+  "listing.status.live": "Live",
+  "listing.status.pending": "Pending Approval",
+  "listing.status.rejected": "Rejected",
+  "listing.rejectionReason": "Rejection reason:",
+  "detail.pendingTitle": "This listing is currently awaiting admin approval",
+  "detail.pendingText": "Your listing will appear in public searches once approved by an admin. Currently only you can preview it.",
+  "detail.rejectedTitle": "This listing was rejected by an admin",
+  "detail.rejectedHint": "When you edit and save the listing, it will be resubmitted for admin approval.",
+  "detail.reportListing": "Report Listing",
+  "form.updatedPending": "Your listing has been updated and resubmitted for admin approval.",
+  "form.createdPending": "Your listing has been created and submitted for admin approval. It will be published once approved.",
+  "form.moderationNoticeBefore": "After submission, your listing will be sent for",
+  "form.moderationNoticeBold": "admin approval",
+  "form.moderationNoticeAfter": "and will automatically appear in search results once approved.",
+
+  // Chat reporting
+  "chat.reportMessage": "Report message",
+
+  // Report modal
+  "report.titleListing": "Report Listing",
+  "report.titleMessage": "Report Message",
+  "report.reportedContent": "Reported content:",
+  "report.reasonLabel": "Reason for Report",
+  "report.detailsLabel": "Additional Details (optional)",
+  "report.detailsPlaceholder": "Share any extra details to help our moderation team...",
+  "report.submit": "Submit Report",
+  "report.sentToast": "Your report has been sent to the moderation team.",
+  "report.listingReason.fake": "Misleading or fake listing",
+  "report.listingReason.prohibited": "Prohibited / inappropriate content",
+  "report.listingReason.scam": "Suspected scam",
+  "report.listingReason.wrongInfo": "Incorrect price or location info",
+  "report.listingReason.spam": "Spam / duplicate listing",
+  "report.listingReason.other": "Other",
+  "report.messageReason.harassment": "Insult / profanity / harassment",
+  "report.messageReason.scam": "Scam attempt",
+  "report.messageReason.spam": "Spam or advertising",
+  "report.messageReason.prohibited": "Sharing prohibited content",
+  "report.messageReason.other": "Other",
+
+  // Sanction modals (Ban & Warning)
+  "sanction.timeExpired": "Expired",
+  "sanction.daysShort": "{n}d",
+  "sanction.hoursShort": "{n}h",
+  "sanction.minsShort": "{n}m",
+  "sanction.lessThanMin": "Less than 1 min",
+  "sanction.banTitle": "Your Account Has Been Suspended",
+  "sanction.banPermanentSub": "Permanent Ban",
+  "sanction.banTempSub": "Temporary Suspension",
+  "sanction.banReasonLabel": "Suspension Reason",
+  "sanction.banDurationLabel": "Ban Duration",
+  "sanction.banPermanentVal": "Permanent (Indefinite)",
+  "sanction.banRemaining": "{time} remaining",
+  "sanction.banTimed": "Timed",
+  "sanction.banEndsAtLabel": "Ends On",
+  "sanction.banIndefinite": "Indefinite",
+  "sanction.banDescription": "During your ban, you cannot sign in and your listings are hidden from search results. If you believe this decision was made in error, you can submit an appeal to our support team.",
+  "sanction.appealOpenBtn": "Appeal to Support / View Replies",
+  "sanction.appealHeading": "Ban Appeal & Support",
+  "sanction.appealAdminLabel": "Admin Support",
+  "sanction.appealPlaceholder": "Explain your appeal and why you believe the ban should be reviewed (at least 10 characters)...",
+  "sanction.appealAddReply": "Add Reply to Appeal",
+  "sanction.appealSubmit": "Submit Ban Appeal",
+  "sanction.appealDefaultSubject": "Ban Appeal Request",
+  "sanction.appealMinError": "Appeal message must be at least 10 characters.",
+  "sanction.appealFailed": "Failed to submit appeal",
+  "sanction.appealSentToast": "Your ban appeal has been sent to the support team.",
+  "sanction.warnTitle": "Your Account Received a Warning",
+  "sanction.warnUnreadCount": "{n} unread warnings",
+  "sanction.warnUnreadCount.one": "1 unread warning",
+  "sanction.warnReasonLabel": "Warning Reason",
+  "sanction.warnDescription": "Please continue following our platform rules. Repeated violations may result in a temporary or permanent account ban.",
+  "sanction.warnAckBtn": "I Have Read and Understood",
+
+  // User Support Center
+  "support.title": "Support Center",
+  "support.subtitle": "Create a support ticket for your questions, listing approvals, or account issues.",
+  "support.newTicket": "New Support Ticket",
+  "support.emptyTitle": "You don't have any support tickets yet",
+  "support.emptyText": "Whenever you need help, you can open a new support ticket to reach our team.",
+  "support.createFirst": "Create First Ticket",
+  "support.youPrefix": "You: ",
+  "support.adminTeam": "Support Team (Admin)",
+  "support.closedNotice": "This support ticket is closed. If you have another question, please create a new ticket.",
+  "support.replyPlaceholder": "Write your reply...",
+  "support.selectPrompt": "Select a support ticket from the left.",
+  "support.modalTitle": "Create New Support Ticket",
+  "support.categoryLabel": "Category",
+  "support.subjectLabel": "Subject",
+  "support.subjectPlaceholder": "e.g. Why was my listing rejected?",
+  "support.messageLabel": "Your Message",
+  "support.messagePlaceholder": "Describe your issue or request in detail (at least 10 characters)...",
+  "support.submitTicket": "Submit Ticket",
+  "support.subjectMinError": "Subject must be at least 3 characters.",
+  "support.messageMinError": "Your message must be at least 10 characters.",
+  "support.createdToast": "Your support ticket has been created.",
+  "support.cat.LISTING": "Listing Issue",
+  "support.cat.LISTING_OPT": "Listing Issue / Approval",
+  "support.cat.ACCOUNT": "Account / Login",
+  "support.cat.ACCOUNT_OPT": "Account / Profile",
+  "support.cat.BAN_APPEAL": "Ban Appeal",
+  "support.cat.REPORT": "Report",
+  "support.cat.TECHNICAL": "Technical Issue",
+  "support.cat.OTHER": "Other",
+  "support.status.OPEN": "Open",
+  "support.status.IN_PROGRESS": "In Progress",
+  "support.status.ANSWERED": "Answered",
+  "support.status.CLOSED": "Closed",
+
   // Admin Panel — Common, Layout & Live Notifications
   "admin.panelTitle": "Admin Panel",
   "admin.sessionActive": "Isolated Admin Session Active",
@@ -1331,10 +1572,25 @@ function initialLang(): Lang {
   return "tr";
 }
 
+export function getCurrentLang(): Lang {
+  const attr = typeof document !== "undefined" ? document.documentElement.lang : "";
+  if (attr === "tr" || attr === "en") return attr;
+  return initialLang();
+}
+
+export function translate(key: TKey, params?: Record<string, string | number>, lang: Lang = getCurrentLang()): string {
+  const dict = dictionaries[lang];
+  const singular = params && Number(params.n) === 1 ? (dict as Record<string, string>)[`${key}.one`] : undefined;
+  let s = singular ?? dict[key] ?? tr[key] ?? key;
+  if (params) for (const [k, v] of Object.entries(params)) s = s.split(`{${k}}`).join(String(v));
+  return s;
+}
+
 export function LangProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(initialLang);
   useEffect(() => {
     document.documentElement.lang = lang;
+    document.title = dictionaries[lang]["meta.title"];
   }, [lang]);
   const setLang = (l: Lang) => {
     setLangState(l);

@@ -202,7 +202,7 @@ function NewMessageNotifications({
             <button
               type="button"
               onClick={() => toast.dismiss(toastObj.id)}
-              aria-label="close"
+              aria-label={t("common.close")}
               className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
             >
               <X size={15} />

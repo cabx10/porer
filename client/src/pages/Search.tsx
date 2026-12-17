@@ -329,7 +329,7 @@ function MapPreview({ l, onClose }: { l: Listing; onClose: () => void }) {
             {formatPrice(l.price, t.lang)}
             <span className="text-sm font-normal text-slate-500 dark:text-slate-400"> {t("listing.perMonth")}</span>
           </p>
-          <button onClick={onClose} className="-mr-1 -mt-1 rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="close">
+          <button onClick={onClose} className="-mr-1 -mt-1 rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label={t("common.close")}>
             <X size={16} />
           </button>
         </div>
@@ -563,7 +563,7 @@ export default function Search() {
                   className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 py-1 pl-3 pr-1.5 text-sm font-medium text-brand-800 ring-1 ring-inset ring-brand-100 dark:bg-brand-900/40 dark:text-brand-200 dark:ring-brand-800"
                 >
                   {c.label}
-                  <button onClick={c.onRemove} className="rounded-full p-0.5 hover:bg-brand-100 dark:hover:bg-brand-800" aria-label="remove">
+                  <button onClick={c.onRemove} className="rounded-full p-0.5 hover:bg-brand-100 dark:hover:bg-brand-800" aria-label={t("common.remove")}>
                     <X size={14} />
                   </button>
                 </span>

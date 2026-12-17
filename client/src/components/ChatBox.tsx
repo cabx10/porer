@@ -327,8 +327,8 @@ export default function ChatBox({
                   <button
                     type="button"
                     onClick={() => setReportMsg(m)}
-                    title="Mesajı bildir"
-                    aria-label="Mesajı bildir"
+                    title={t("chat.reportMessage")}
+                    aria-label={t("chat.reportMessage")}
                     className="rounded-lg p-1 text-slate-400 opacity-0 transition hover:bg-red-50 hover:text-red-600 group-hover:opacity-100 focus:opacity-100 dark:hover:bg-red-950/40 dark:hover:text-red-400"
                   >
                     <Flag size={13} />
