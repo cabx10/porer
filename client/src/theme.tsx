@@ -52,7 +52,7 @@ export function ThemeToggle() {
   const t = useT();
   const label = theme === "dark" ? t("theme.light") : t("theme.dark");
   return (
-    <button onClick={toggle} className="grid h-9 w-9 place-items-center rounded-lg text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800" title={label} aria-label={label}>
+    <button onClick={toggle} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800" title={label} aria-label={label}>
       {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
     </button>
   );
