@@ -178,6 +178,8 @@ function FilterPanel({
           <option value="oldest">{t("sort.oldest")}</option>
           <option value="price_asc">{t("sort.priceAsc")}</option>
           <option value="price_desc">{t("sort.priceDesc")}</option>
+          <option value="area_asc">{t("sort.areaAsc")}</option>
+          <option value="area_desc">{t("sort.areaDesc")}</option>
         </select>
       </div>
 
@@ -510,6 +512,8 @@ export default function Search() {
               <option value="oldest">{t("sort.oldest")}</option>
               <option value="price_asc">{t("sort.priceAsc")}</option>
               <option value="price_desc">{t("sort.priceDesc")}</option>
+              <option value="area_asc">{t("sort.areaAsc")}</option>
+              <option value="area_desc">{t("sort.areaDesc")}</option>
             </select>
           </div>
 

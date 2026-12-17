@@ -64,7 +64,7 @@ function UserMenu() {
             <UnreadBadge count={unreadCount} />
           </Link>
           <Link to="/support" className={item}>
-            <LifeBuoy size={16} /> Destek
+            <LifeBuoy size={16} /> {t("nav.support")}
           </Link>
           <Link to="/profile" className={item}>
             <UserRound size={16} /> {t("nav.profile")}
@@ -111,7 +111,7 @@ export default function Layout() {
                 <UnreadBadge count={unreadCount} />
               </NavLink>
               <NavLink to="/support" className={navLink}>
-                <LifeBuoy size={16} /> Destek
+                <LifeBuoy size={16} /> {t("nav.support")}
               </NavLink>
             </>
           )}
@@ -191,7 +191,7 @@ export default function Layout() {
               </li>
               <li>
                 <Link to="/support" className="hover:text-white">
-                  Destek Merkezi
+                  {t("footer.support")}
                 </Link>
               </li>
             </ul>

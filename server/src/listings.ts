@@ -168,13 +168,17 @@ listingsRouter.get(
       ];
     }
 
-    // Sorting options: newest (default), oldest, price_asc, price_desc
+    // Sorting options: newest (default), oldest, price_asc, price_desc, area_asc, area_desc
     let orderBy: Prisma.ListingOrderByWithRelationInput = { createdAt: "desc" };
     const sort = String(q.sort ?? "").toLowerCase();
     if (sort === "price_asc" || sort === "price_low") {
       orderBy = { price: "asc" };
     } else if (sort === "price_desc" || sort === "price_high") {
       orderBy = { price: "desc" };
+    } else if (sort === "area_asc" || sort === "area_low") {
+      orderBy = { area: "asc" };
+    } else if (sort === "area_desc" || sort === "area_high") {
+      orderBy = { area: "desc" };
     } else if (sort === "oldest" || sort === "date_asc") {
       orderBy = { createdAt: "asc" };
     }

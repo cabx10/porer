@@ -6,6 +6,7 @@ const tr = {
   "brand.tagline": "Kiralık ev & ofis platformu",
   "nav.search": "İlan Ara",
   "nav.messages": "Mesajlar",
+  "nav.support": "Destek",
   "nav.dashboard": "Panelim",
   "nav.profile": "Profilim",
   "nav.logout": "Çıkış Yap",
@@ -320,6 +321,7 @@ const tr = {
   "footer.offices": "Kiralık işyerleri",
   "footer.mapSearch": "Haritada ara",
   "footer.owners": "Mülk sahipleri",
+  "footer.support": "Destek Merkezi",
 
   "search.title": "Kiralık ilanlar",
   "search.titleIn": "{place} kiralık ilanlar",
@@ -348,6 +350,8 @@ const tr = {
   "sort.oldest": "En Eski İlanlar",
   "sort.priceAsc": "Fiyat: Düşükten Yükseğe",
   "sort.priceDesc": "Fiyat: Yüksekten Düşüğe",
+  "sort.areaAsc": "Alan (m²): Küçükten Büyüğe",
+  "sort.areaDesc": "Alan (m²): Büyükten Küçüğe",
 
   "filter.districtSelect": "İlçe seçimi",
   "filter.allDistricts": "Tüm ilçeler",
@@ -650,6 +654,7 @@ const en: Record<TKey, string> & Record<string, string> = {
   "brand.tagline": "Home & office rentals",
   "nav.search": "Search",
   "nav.messages": "Messages",
+  "nav.support": "Support",
   "nav.dashboard": "My Dashboard",
   "nav.profile": "My Profile",
   "nav.logout": "Log out",
@@ -969,6 +974,7 @@ const en: Record<TKey, string> & Record<string, string> = {
   "footer.offices": "Commercial for rent",
   "footer.mapSearch": "Search on the map",
   "footer.owners": "Property owners",
+  "footer.support": "Support Center",
 
   "search.title": "Properties for rent",
   "search.titleIn": "Properties for rent in {place}",
@@ -997,6 +1003,8 @@ const en: Record<TKey, string> & Record<string, string> = {
   "sort.oldest": "Oldest first",
   "sort.priceAsc": "Price: Low to High",
   "sort.priceDesc": "Price: High to Low",
+  "sort.areaAsc": "Area (m²): Small to Large",
+  "sort.areaDesc": "Area (m²): Large to Small",
 
   "filter.districtSelect": "District selection",
   "filter.allDistricts": "All districts",
