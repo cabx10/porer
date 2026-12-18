@@ -1,4 +1,5 @@
 import { ApiError } from "./api";
+import { translate } from "./i18n";
 
 export const ADMIN_TOKEN_KEY = "admin_token";
 export const ADMIN_USER_KEY = "admin_user";
@@ -33,7 +34,7 @@ export async function adminApi<T>(path: string, opts: { method?: string; body?: 
   }
 
   if (!res.ok) {
-    throw new ApiError(data?.error || res.statusText || "İstek başarısız", res.status, data?.code, data ?? undefined);
+    throw new ApiError(data?.error || res.statusText || translate("common.requestFailed"), res.status, data?.code, data ?? undefined);
   }
   return data as T;
 }

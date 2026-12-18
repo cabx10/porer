@@ -20,23 +20,24 @@ import { EmptyState, Field, Modal, PageLoader, Spinner, StatusBadge } from "../c
 type Tab = "listings" | "incoming" | "requests";
 
 function ListingModerationBadge({ status }: { status?: ListingModerationStatus }) {
+  const t = useT();
   if (!status || status === "APPROVED") {
     return (
       <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30">
-        Yayında
+        {t("listing.status.live")}
       </span>
     );
   }
   if (status === "PENDING") {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30">
-        <Clock size={11} /> Onay Bekliyor
+        <Clock size={11} /> {t("listing.status.pending")}
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-inset ring-red-200 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-500/30">
-      <AlertTriangle size={11} /> Reddedildi
+      <AlertTriangle size={11} /> {t("listing.status.rejected")}
     </span>
   );
 }
@@ -86,7 +87,7 @@ function MyListings({ items, onDelete }: { items: Listing[]; onDelete: (l: Listi
             </p>
             {l.status === "REJECTED" && l.rejectionReason && (
               <p className="mt-2 rounded-lg border border-red-200 bg-red-50/80 px-3 py-1.5 text-xs text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200">
-                <b>Red sebebi:</b> {l.rejectionReason}
+                <b>{t("listing.rejectionReason")}</b> {l.rejectionReason}
               </p>
             )}
           </div>

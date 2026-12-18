@@ -4,6 +4,7 @@ import { useT } from "../i18n";
 
 /** Full-screen photo viewer with keyboard navigation and a thumbnail strip. */
 export function Lightbox({ photos, start, title, onClose }: { photos: string[]; start: number; title: string; onClose: () => void }) {
+  const t = useT();
   const [index, setIndex] = useState(start);
   const count = photos.length;
   const prev = useCallback(() => setIndex((i) => (i - 1 + count) % count), [count]);
@@ -31,7 +32,7 @@ export function Lightbox({ photos, start, title, onClose }: { photos: string[]; 
           {index + 1} / {count}
         </span>
         <span className="hidden max-w-md truncate text-sm font-medium sm:block">{title}</span>
-        <button onClick={onClose} className="rounded-full p-2 hover:bg-white/10" aria-label="close">
+        <button onClick={onClose} className="rounded-full p-2 hover:bg-white/10" aria-label={t("common.close")}>
           <X size={22} />
         </button>
       </div>
@@ -39,10 +40,10 @@ export function Lightbox({ photos, start, title, onClose }: { photos: string[]; 
         <img src={photos[index]} alt={title} className="max-h-full max-w-full rounded-lg object-contain" />
         {count > 1 && (
           <>
-            <button onClick={prev} className={`${arrow} left-4`} aria-label="previous">
+            <button onClick={prev} className={`${arrow} left-4`} aria-label={t("common.previous")}>
               <ChevronLeft size={24} />
             </button>
-            <button onClick={next} className={`${arrow} right-4`} aria-label="next">
+            <button onClick={next} className={`${arrow} right-4`} aria-label={t("common.next")}>
               <ChevronRight size={24} />
             </button>
           </>
@@ -100,14 +101,14 @@ export default function PhotoGallery({ photos, title }: { photos: string[]; titl
             <button
               onClick={() => setMobileIndex((i) => (i - 1 + count) % count)}
               className="absolute left-2 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full bg-white/90 dark:bg-slate-900/90 shadow"
-              aria-label="previous"
+              aria-label={t("common.previous")}
             >
               <ChevronLeft size={18} />
             </button>
             <button
               onClick={() => setMobileIndex((i) => (i + 1) % count)}
               className="absolute right-2 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full bg-white/90 dark:bg-slate-900/90 shadow"
-              aria-label="next"
+              aria-label={t("common.next")}
             >
               <ChevronRight size={18} />
             </button>

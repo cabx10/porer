@@ -3,7 +3,7 @@ import { useLang } from "../i18n";
 export default function LangSwitch() {
   const { lang, setLang } = useLang();
   return (
-    <div className="flex rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 text-xs font-semibold">
+    <div className="flex shrink-0 rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 text-xs font-semibold">
       {(["tr", "en"] as const).map((l) => (
         <button
           key={l}

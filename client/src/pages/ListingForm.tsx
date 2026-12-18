@@ -199,11 +199,7 @@ export default function ListingForm() {
     setSaving(true);
     try {
       const saved = await api<Listing>(editing ? `/listings/${id}` : "/listings", { method: editing ? "PUT" : "POST", body });
-      toast.success(
-        editing
-          ? "İlanınız güncellendi ve tekrar admin onayına gönderildi."
-          : "İlanınız oluşturuldu ve admin onayına gönderildi. Onaylandığında yayınlanacaktır."
-      );
+      toast.success(editing ? t("form.updatedPending") : t("form.createdPending"));
       navigate(`/listings/${saved.id}`);
     } catch (err) {
       toast.error((err as Error).message);
@@ -265,7 +261,7 @@ export default function ListingForm() {
                 </div>
               </Field>
               <Field label={t("form.rooms")} error={errors.rooms} hint={t("filter.roomInputHint")}>
-                <input type="text" placeholder="Örn. 2+1 veya 2" className={`input ${errors.rooms ? "input-error" : ""}`} value={form.rooms} onChange={(e) => set("rooms", e.target.value)} />
+                <input type="text" placeholder={t("filter.roomInputPlaceholder")} className={`input ${errors.rooms ? "input-error" : ""}`} value={form.rooms} onChange={(e) => set("rooms", e.target.value)} />
               </Field>
             </div>
           </div>
@@ -378,7 +374,7 @@ export default function ListingForm() {
         {step === 3 && (
           <div className="space-y-5">
             <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900 dark:border-amber-700/40 dark:bg-amber-950/30 dark:text-amber-200">
-              İlanınız gönderildikten sonra <b>admin onayına</b> düşecektir. Onaylandığında aramalarda otomatik olarak yayınlanır.
+              {t("form.moderationNoticeBefore")} <b>{t("form.moderationNoticeBold")}</b> {t("form.moderationNoticeAfter")}
             </div>
             <p className="text-sm text-slate-500 dark:text-slate-400">{t("form.reviewHint")}</p>
             <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">

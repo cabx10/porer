@@ -3,22 +3,22 @@ import { AlertTriangle, Ban, CheckCircle2, Clock, LifeBuoy, Send, ShieldAlert, X
 import toast from "react-hot-toast";
 import { api } from "../api";
 import { BanModalPayload, SupportTicketSummary, UserWarning } from "../types";
-import { formatDateTime, useT } from "../i18n";
+import { formatDateTime, TFunction, useT } from "../i18n";
 import { Spinner } from "./ui";
 
-function formatRemaining(bannedUntil: string | null): string | null {
+function formatRemaining(bannedUntil: string | null, t: TFunction): string | null {
   if (!bannedUntil) return null;
   const diff = new Date(bannedUntil).getTime() - Date.now();
-  if (diff <= 0) return "Süre doldu";
+  if (diff <= 0) return t("sanction.timeExpired");
   const totalMinutes = Math.ceil(diff / 60000);
   const days = Math.floor(totalMinutes / (60 * 24));
   const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
   const mins = totalMinutes % 60;
   const parts: string[] = [];
-  if (days > 0) parts.push(`${days} gün`);
-  if (hours > 0) parts.push(`${hours} saat`);
-  if (days === 0 && mins > 0) parts.push(`${mins} dk`);
-  return parts.join(" ") || "1 dk'dan az";
+  if (days > 0) parts.push(t("sanction.daysShort", { n: days }));
+  if (hours > 0) parts.push(t("sanction.hoursShort", { n: hours }));
+  if (days === 0 && mins > 0) parts.push(t("sanction.minsShort", { n: mins }));
+  return parts.join(" ") || t("sanction.lessThanMin");
 }
 
 export function BanModal({
@@ -60,14 +60,14 @@ export function BanModal({
 
   if (!payload || !ban) return null;
 
-  const remaining = !ban.isPermanent ? formatRemaining(ban.bannedUntil) : null;
+  const remaining = !ban.isPermanent ? formatRemaining(ban.bannedUntil, t) : null;
 
   const submitAppeal = async (e: FormEvent) => {
     e.preventDefault();
     if (!appealToken) return;
     const content = appealText.trim();
     if (content.length < 10) {
-      toast.error("İtiraz mesajı en az 10 karakter olmalıdır.");
+      toast.error(t("sanction.appealMinError"));
       return;
     }
     setSending(true);
@@ -79,15 +79,15 @@ export function BanModal({
           "X-Appeal-Token": appealToken,
         },
         body: JSON.stringify({
-          subject: "Ban İtiraz Talebi",
+          subject: t("sanction.appealDefaultSubject"),
           content,
         }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        throw new Error(data?.error || "İtiraz gönderilemedi");
+        throw new Error(data?.error || t("sanction.appealFailed"));
       }
-      toast.success("İtiraz talebiniz destek ekibine iletildi.");
+      toast.success(t("sanction.appealSentToast"));
       setAppealText("");
       setTickets((prev) => {
         const exists = prev.some((x) => x.id === data.id);
@@ -109,16 +109,16 @@ export function BanModal({
               <Ban size={20} />
             </span>
             <div>
-              <h2 className="text-base font-bold leading-tight">Hesabınız Erişime Kapatıldı</h2>
+              <h2 className="text-base font-bold leading-tight">{t("sanction.banTitle")}</h2>
               <p className="text-xs text-red-100">
-                {ban.isPermanent ? "Kalıcı Ban (Perma Ban)" : "Geçici Uzaklaştırma"}
+                {ban.isPermanent ? t("sanction.banPermanentSub") : t("sanction.banTempSub")}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Kapat"
+            aria-label={t("common.close")}
             className="rounded-lg p-1.5 text-white/80 hover:bg-white/15 hover:text-white"
           >
             <X size={18} />
@@ -128,7 +128,7 @@ export function BanModal({
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
           <div className="rounded-xl border border-red-200 bg-red-50/80 p-4 dark:border-red-900/50 dark:bg-red-950/30">
             <p className="text-xs font-semibold uppercase tracking-wide text-red-700 dark:text-red-300">
-              Uzaklaştırma Sebebi
+              {t("sanction.banReasonLabel")}
             </p>
             <p className="mt-1.5 whitespace-pre-wrap text-sm font-medium text-red-950 dark:text-red-100">
               {ban.reason}
@@ -138,18 +138,22 @@ export function BanModal({
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-800/50">
               <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-                <Clock size={14} /> Ban Süresi
+                <Clock size={14} /> {t("sanction.banDurationLabel")}
               </p>
               <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
-                {ban.isPermanent ? "Kalıcı (Süresiz)" : remaining ? `${remaining} kaldı` : "Süreli"}
+                {ban.isPermanent
+                  ? t("sanction.banPermanentVal")
+                  : remaining
+                  ? t("sanction.banRemaining", { time: remaining })
+                  : t("sanction.banTimed")}
               </p>
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-800/50">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Bitiş Tarihi</p>
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{t("sanction.banEndsAtLabel")}</p>
               <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
                 {ban.isPermanent
-                  ? "Süresiz"
+                  ? t("sanction.banIndefinite")
                   : ban.bannedUntil
                   ? formatDateTime(ban.bannedUntil, t.lang)
                   : "—"}
@@ -158,7 +162,7 @@ export function BanModal({
           </div>
 
           <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            Ban süreniz boyunca hesabınıza giriş yapamaz ve ilanlarınız aramalarda gizlenir. Bu kararın hatalı olduğunu düşünüyorsanız destek ekibimize itiraz talebi gönderebilirsiniz.
+            {t("sanction.banDescription")}
           </p>
 
           {appealToken && (
@@ -169,20 +173,20 @@ export function BanModal({
                   onClick={() => setAppealOpen(true)}
                   className="btn-secondary w-full"
                 >
-                  <LifeBuoy size={16} /> Destek Ekibine İtiraz Et / Yanıtları Gör
+                  <LifeBuoy size={16} /> {t("sanction.appealOpenBtn")}
                 </button>
               ) : (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white">
-                      <LifeBuoy size={15} className="text-brand-600" /> Ban İtiraz & Destek
+                      <LifeBuoy size={15} className="text-brand-600" /> {t("sanction.appealHeading")}
                     </h3>
                     <button
                       type="button"
                       onClick={() => setAppealOpen(false)}
                       className="text-xs font-medium text-slate-500 hover:text-slate-700 dark:text-slate-400"
                     >
-                      Gizle
+                      {t("common.hide")}
                     </button>
                   </div>
 
@@ -203,7 +207,7 @@ export function BanModal({
                             }`}
                           >
                             <div className="mb-0.5 flex items-center justify-between gap-2 text-[10px] font-semibold opacity-75">
-                              <span>{m.isAdminReply ? "Admin Destek" : "Siz"}</span>
+                              <span>{m.isAdminReply ? t("sanction.appealAdminLabel") : t("common.you")}</span>
                               <span>{formatDateTime(m.createdAt, t.lang)}</span>
                             </div>
                             <p className="whitespace-pre-wrap">{m.content}</p>
@@ -216,7 +220,7 @@ export function BanModal({
                   <form onSubmit={submitAppeal} className="space-y-2.5">
                     <textarea
                       className="input min-h-[84px] resize-none text-sm"
-                      placeholder="Ban kararına ilişkin açıklamanızı ve itiraz gerekçenizi yazın (en az 10 karakter)..."
+                      placeholder={t("sanction.appealPlaceholder")}
                       value={appealText}
                       onChange={(e) => setAppealText(e.target.value)}
                       maxLength={3000}
@@ -224,7 +228,7 @@ export function BanModal({
                     />
                     <button type="submit" disabled={sending || appealText.trim().length < 10} className="btn-primary w-full">
                       {sending ? <Spinner className="h-4 w-4" /> : <Send size={15} />}
-                      {tickets.length > 0 ? "İtiraza Yanıt Ekle" : "İtiraz Talebi Gönder"}
+                      {tickets.length > 0 ? t("sanction.appealAddReply") : t("sanction.appealSubmit")}
                     </button>
                   </form>
                 </div>
@@ -235,7 +239,7 @@ export function BanModal({
 
         <div className="flex justify-end border-t border-slate-100 bg-slate-50/70 px-5 py-3 dark:border-slate-800 dark:bg-slate-900/50">
           <button type="button" onClick={onClose} className="btn-secondary btn-sm">
-            Tamam
+            {t("common.ok")}
           </button>
         </div>
       </div>
@@ -277,10 +281,10 @@ export function WarningModal({
             <AlertTriangle size={20} />
           </span>
           <div>
-            <h2 className="text-base font-bold leading-tight">Hesabınıza Uyarı Verildi</h2>
+            <h2 className="text-base font-bold leading-tight">{t("sanction.warnTitle")}</h2>
             <p className="text-xs text-amber-50">
               {formatDateTime(warning.createdAt, t.lang)}
-              {remainingCount > 1 ? ` · (${remainingCount} okunmamış uyarı)` : ""}
+              {remainingCount > 1 ? ` · (${t("sanction.warnUnreadCount", { n: remainingCount })})` : ""}
             </p>
           </div>
         </div>
@@ -288,7 +292,7 @@ export function WarningModal({
         <div className="space-y-4 p-5">
           <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4 dark:border-amber-800/60 dark:bg-amber-950/30">
             <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-300">
-              <ShieldAlert size={14} /> Uyarı Sebebi
+              <ShieldAlert size={14} /> {t("sanction.warnReasonLabel")}
             </p>
             <p className="mt-1.5 whitespace-pre-wrap text-sm text-amber-950 dark:text-amber-100">
               {warning.reason}
@@ -296,12 +300,12 @@ export function WarningModal({
           </div>
 
           <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            Platform kurallarına uymaya devam etmeniz önemlidir. Benzer ihlallerin tekrarlanması durumunda hesabınız geçici veya kalıcı olarak yasaklanabilir.
+            {t("sanction.warnDescription")}
           </p>
 
           <button type="button" onClick={acknowledge} disabled={busy} className="btn-primary w-full">
             {busy ? <Spinner className="h-4 w-4" /> : <CheckCircle2 size={16} />}
-            Okudum, Anladım
+            {t("sanction.warnAckBtn")}
           </button>
         </div>
       </div>

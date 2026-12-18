@@ -6,32 +6,11 @@ import { formatDateTime, useT } from "../i18n";
 import { SupportTicketSummary, TicketCategory, TicketStatus } from "../types";
 import { EmptyState, Field, Modal, PageLoader, Spinner } from "../components/ui";
 
-const CATEGORY_LABELS: Record<TicketCategory, string> = {
-  LISTING: "İlan Sorunu",
-  ACCOUNT: "Hesap / Giriş",
-  BAN_APPEAL: "Ban İtirazı",
-  REPORT: "Şikayet",
-  TECHNICAL: "Teknik Sorun",
-  OTHER: "Diğer",
-};
-
-const STATUS_LABELS: Record<TicketStatus, { label: string; cls: string }> = {
-  OPEN: {
-    label: "Açık",
-    cls: "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30",
-  },
-  IN_PROGRESS: {
-    label: "İnceleniyor",
-    cls: "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:ring-sky-500/30",
-  },
-  ANSWERED: {
-    label: "Yanıtlandı",
-    cls: "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30",
-  },
-  CLOSED: {
-    label: "Kapatıldı",
-    cls: "bg-slate-100 text-slate-600 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
-  },
+const STATUS_CLASSES: Record<TicketStatus, string> = {
+  OPEN: "bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30",
+  IN_PROGRESS: "bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:ring-sky-500/30",
+  ANSWERED: "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30",
+  CLOSED: "bg-slate-100 text-slate-600 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
 };
 
 export default function Support() {
@@ -81,11 +60,11 @@ export default function Support() {
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
     if (subject.trim().length < 3) {
-      toast.error("Konu en az 3 karakter olmalıdır.");
+      toast.error(t("support.subjectMinError"));
       return;
     }
     if (content.trim().length < 10) {
-      toast.error("Mesajınız en az 10 karakter olmalıdır.");
+      toast.error(t("support.messageMinError"));
       return;
     }
     setCreating(true);
@@ -94,7 +73,7 @@ export default function Support() {
         method: "POST",
         body: { subject: subject.trim(), category, content: content.trim() },
       });
-      toast.success("Destek talebiniz oluşturuldu.");
+      toast.success(t("support.createdToast"));
       setCreateOpen(false);
       setSubject("");
       setContent("");
@@ -138,30 +117,33 @@ export default function Support() {
 
   if (tickets === null) return <PageLoader />;
 
+  const categoryLabel = (cat: TicketCategory) => t(`support.cat.${cat}`);
+  const statusLabel = (st: TicketStatus) => t(`support.status.${st}`);
+
   return (
     <div className="page py-8">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            <LifeBuoy className="text-brand-600" size={24} /> Destek Merkezi
+            <LifeBuoy className="text-brand-600" size={24} /> {t("support.title")}
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Sorularınız, ilan onayı veya hesap işlemleri için destek talebi (ticket) oluşturabilirsiniz.
+            {t("support.subtitle")}
           </p>
         </div>
         <button onClick={() => setCreateOpen(true)} className="btn-primary">
-          <MessageSquarePlus size={17} /> Yeni Destek Talebi
+          <MessageSquarePlus size={17} /> {t("support.newTicket")}
         </button>
       </div>
 
       {tickets.length === 0 ? (
         <EmptyState
           icon={<Ticket size={22} />}
-          title="Henüz destek talebiniz yok"
-          text="Yardıma ihtiyacınız olduğunda yeni bir destek talebi açarak ekibimizle iletişime geçebilirsiniz."
+          title={t("support.emptyTitle")}
+          text={t("support.emptyText")}
           action={
             <button onClick={() => setCreateOpen(true)} className="btn-primary">
-              <MessageSquarePlus size={16} /> İlk Talebi Oluştur
+              <MessageSquarePlus size={16} /> {t("support.createFirst")}
             </button>
           }
         />
@@ -169,7 +151,7 @@ export default function Support() {
         <div className="card grid min-h-[520px] overflow-hidden md:grid-cols-[320px_minmax(0,1fr)]">
           <aside className="max-h-[680px] overflow-y-auto border-b border-slate-200 dark:border-slate-800 md:border-b-0 md:border-r">
             {tickets.map((tk) => {
-              const st = STATUS_LABELS[tk.status] ?? STATUS_LABELS.OPEN;
+              const stCls = STATUS_CLASSES[tk.status] ?? STATUS_CLASSES.OPEN;
               const active = tk.id === selectedId;
               return (
                 <button
@@ -182,17 +164,17 @@ export default function Support() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-slate-400">#{tk.id}</span>
-                    <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${st.cls}`}>
-                      {st.label}
+                    <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${stCls}`}>
+                      {statusLabel(tk.status)}
                     </span>
                   </div>
                   <p className="mt-1 line-clamp-1 font-semibold text-slate-900 dark:text-white">{tk.subject}</p>
                   <p className="mt-0.5 text-xs text-brand-700 dark:text-brand-300">
-                    {CATEGORY_LABELS[tk.category] ?? tk.category}
+                    {categoryLabel(tk.category)}
                   </p>
                   {tk.lastMessage && (
                     <p className="mt-1.5 line-clamp-1 text-xs text-slate-500 dark:text-slate-400">
-                      {tk.lastMessage.isAdminReply ? "Admin: " : "Siz: "}
+                      {tk.lastMessage.isAdminReply ? t("admin.tickets.adminPrefix") : t("support.youPrefix")}
                       {tk.lastMessage.content}
                     </p>
                   )}
@@ -213,17 +195,17 @@ export default function Support() {
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-semibold text-slate-400">#{detail.id}</span>
                       <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                        {CATEGORY_LABELS[detail.category] ?? detail.category}
+                        {categoryLabel(detail.category)}
                       </span>
                     </div>
                     <h2 className="mt-1 text-base font-bold text-slate-900 dark:text-white">{detail.subject}</h2>
                   </div>
                   <span
                     className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${
-                      (STATUS_LABELS[detail.status] ?? STATUS_LABELS.OPEN).cls
+                      STATUS_CLASSES[detail.status] ?? STATUS_CLASSES.OPEN
                     }`}
                   >
-                    {(STATUS_LABELS[detail.status] ?? STATUS_LABELS.OPEN).label}
+                    {statusLabel(detail.status)}
                   </span>
                 </header>
 
@@ -243,7 +225,7 @@ export default function Support() {
                           }`}
                         >
                           {m.isAdminReply && <ShieldCheck size={13} />}
-                          <span>{m.isAdminReply ? "Destek Ekibi (Admin)" : "Siz"}</span>
+                          <span>{m.isAdminReply ? t("support.adminTeam") : t("common.you")}</span>
                           <span className="opacity-70">· {formatDateTime(m.createdAt, t.lang)}</span>
                         </div>
                         <p className="whitespace-pre-wrap break-words leading-relaxed">{m.content}</p>
@@ -254,53 +236,53 @@ export default function Support() {
 
                 {detail.status === "CLOSED" ? (
                   <div className="border-t border-slate-200 bg-slate-50 px-5 py-3.5 text-center text-xs font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
-                    Bu destek talebi kapatılmıştır. Yeni bir sorunuz varsa yeni talep oluşturabilirsiniz.
+                    {t("support.closedNotice")}
                   </div>
                 ) : (
                   <form onSubmit={handleReply} className="flex gap-2 border-t border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
                     <input
                       className="input"
-                      placeholder="Yanıtınızı yazın..."
+                      placeholder={t("support.replyPlaceholder")}
                       value={reply}
                       onChange={(e) => setReply(e.target.value)}
                       maxLength={3000}
                     />
                     <button type="submit" disabled={!reply.trim() || replying} className="btn-primary px-4">
                       {replying ? <Spinner className="h-4 w-4" /> : <Send size={16} />}
-                      Gönder
+                      {t("common.send")}
                     </button>
                   </form>
                 )}
               </>
             ) : (
               <div className="grid flex-1 place-items-center p-8 text-sm text-slate-500">
-                Soldan bir destek talebi seçin.
+                {t("support.selectPrompt")}
               </div>
             )}
           </section>
         </div>
       )}
 
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Yeni Destek Talebi Oluştur">
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title={t("support.modalTitle")}>
         <form onSubmit={handleCreate} className="space-y-4 p-5">
-          <Field label="Kategori">
+          <Field label={t("support.categoryLabel")}>
             <select
               className="input"
               value={category}
               onChange={(e) => setCategory(e.target.value as TicketCategory)}
             >
-              <option value="LISTING">İlan Sorunu / Onay</option>
-              <option value="ACCOUNT">Hesap / Profil</option>
-              <option value="REPORT">Şikayet</option>
-              <option value="TECHNICAL">Teknik Sorun</option>
-              <option value="OTHER">Diğer</option>
+              <option value="LISTING">{t("support.cat.LISTING_OPT")}</option>
+              <option value="ACCOUNT">{t("support.cat.ACCOUNT_OPT")}</option>
+              <option value="REPORT">{t("support.cat.REPORT")}</option>
+              <option value="TECHNICAL">{t("support.cat.TECHNICAL")}</option>
+              <option value="OTHER">{t("support.cat.OTHER")}</option>
             </select>
           </Field>
 
-          <Field label="Konu">
+          <Field label={t("support.subjectLabel")}>
             <input
               className="input"
-              placeholder="Örn. İlanım neden reddedildi?"
+              placeholder={t("support.subjectPlaceholder")}
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               maxLength={140}
@@ -308,10 +290,10 @@ export default function Support() {
             />
           </Field>
 
-          <Field label="Mesajınız">
+          <Field label={t("support.messageLabel")}>
             <textarea
               className="input min-h-[120px] resize-y"
-              placeholder="Sorununuzu veya talebinizi detaylıca açıklayın (en az 10 karakter)..."
+              placeholder={t("support.messagePlaceholder")}
               value={content}
               onChange={(e) => setContent(e.target.value)}
               maxLength={3000}
@@ -321,11 +303,11 @@ export default function Support() {
 
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" onClick={() => setCreateOpen(false)} className="btn-secondary">
-              Vazgeç
+              {t("common.cancel")}
             </button>
             <button type="submit" disabled={creating} className="btn-primary">
               {creating ? <Spinner className="h-4 w-4" /> : <Send size={15} />}
-              Talebi Gönder
+              {t("support.submitTicket")}
             </button>
           </div>
         </form>
